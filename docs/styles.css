@@ -393,6 +393,34 @@ body {
   cursor: pointer;
 }
 
+.opacity-chip {
+  height: 31px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--divider);
+  background: var(--surface-alt);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  user-select: none;
+}
+
+.opacity-chip input[type="range"] {
+  width: 68px;
+  accent-color: var(--sage);
+  cursor: pointer;
+  margin: 0;
+}
+
+.opacity-chip .mono {
+  min-width: 32px;
+  text-align: right;
+  color: var(--text);
+  font-size: 11px;
+}
+
 /* KPI Grid */
 .kpi-grid {
   display: grid;
@@ -491,6 +519,11 @@ body {
   width: 100%;
   height: 100%;
   z-index: 1;
+}
+
+.fe-loss-tile {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .map-loader {
@@ -858,6 +891,20 @@ body {
   background: var(--cta-bg);
   color: var(--cta-text) !important;
   border-color: transparent;
+}
+
+.fe-popup-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  border-top: 1px solid var(--divider);
+  padding-top: 6px;
+}
+
+.fe-popup-loading {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  padding: 2px 0;
 }
 
 .footer {

@@ -187,6 +187,14 @@ function renderHotspotsTable() {
     btnInspect.textContent = "Inspect";
     btnInspect.addEventListener("click", () => inspectHotspot(c));
 
+    const s2A = document.createElement("a");
+    s2A.className = "tbl-btn";
+    s2A.href = `https://dataspace.copernicus.eu/browser/?zoom=15&lat=${c.lat.toFixed(5)}&lng=${c.lon.toFixed(5)}&datasetId=S2_L2A_CDAS&layerId=1_TRUE_COLOR&cloudCoverage=25`;
+    s2A.target = "_blank";
+    s2A.rel = "noopener noreferrer";
+    s2A.title = "Open latest Copernicus Sentinel-2 L2A optical view";
+    s2A.textContent = "S2";
+
     const sumalA = document.createElement("a");
     sumalA.className = "tbl-btn";
     sumalA.href = "https://inspectorulpadurii.ro/";
@@ -194,7 +202,7 @@ function renderHotspotsTable() {
     sumalA.rel = "noopener noreferrer";
     sumalA.textContent = "SUMAL";
 
-    tdAct.append(btnInspect, sumalA);
+    tdAct.append(btnInspect, s2A, sumalA);
     tr.append(tdRank, tdRisk, tdLoss, tdRecent, tdElev, tdSlope, tdYear, tdCoords, tdAct);
     tbody.appendChild(tr);
   }
@@ -405,6 +413,14 @@ function wireEvents() {
       toYear: appState.toYear,
       visible: appState.overlayVisible
     });
+  });
+
+  const opacitySlider = document.getElementById("range-loss-opacity");
+  const opacityReadout = document.getElementById("val-loss-opacity");
+  opacitySlider.addEventListener("input", () => {
+    const pct = Number(opacitySlider.value);
+    opacityReadout.textContent = `${pct}%`;
+    mapView.setLossOpacity(pct / 100);
   });
 
   document.querySelectorAll(".hotspot-table th[data-sort]").forEach((th) => {

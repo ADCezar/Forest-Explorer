@@ -101,6 +101,11 @@
             <input type="checkbox" id="toggle-loss-layer" checked />
             <span>30m Loss Layer</span>
           </label>
+          <label class="opacity-chip" for="range-loss-opacity" title="Adjust 30m Hansen canopy loss overlay opacity">
+            <span>Opacity</span>
+            <input type="range" id="range-loss-opacity" min="0" max="100" step="5" value="85" />
+            <span id="val-loss-opacity" class="mono">85%</span>
+          </label>
         </div>
       </div>
     </section>
@@ -141,7 +146,7 @@
         <div class="panel-head">
           <div>
             <h2 id="map-title">Geospatial Monitor — Maramureș</h2>
-            <p class="panel-desc">30m Hansen loss pixels + elevation/slope hotspots. Click any circle to inspect Satellite imagery or verify active permits in SUMAL 2.0.</p>
+            <p class="panel-desc">30m Hansen loss pixels + elevation/slope hotspots. Click anywhere for exact pixel loss year, or any circle for Satellite &amp; Sentinel-2 L2A inspection.</p>
           </div>
           <div class="map-legend mono">
             <span class="leg"><span class="dot early"></span>01–14</span>

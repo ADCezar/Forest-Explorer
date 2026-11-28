@@ -5,7 +5,11 @@
  *   - Hotspot Risk Markers + Satellite Zoom Inspector + Regional Wildfire Markers
  */
 
-import { fetchTileRaster } from "../api/gfwTiles.js";
+import { fetchTileRaster, samplePixelAtLatLon } from "../api/gfwTiles.js";
+
+function sentinel2Url(lat, lon) {
+  return `https://dataspace.copernicus.eu/browser/?zoom=15&lat=${lat.toFixed(5)}&lng=${lon.toFixed(5)}&datasetId=S2_L2A_CDAS&layerId=1_TRUE_COLOR&cloudCoverage=25`;
+}
 
 const BASEMAPS = {
   dark: {
@@ -70,10 +74,12 @@ export function createForestMap(containerId) {
   let baseLayer = buildBaseLayer("dark").addTo(map);
 
   let overlayState = { fromYear: 2001, toYear: 2025, visible: true };
+  let lastMarkerClickMs = 0;
 
   const GfwCanvasLayer = L.GridLayer.extend({
     createTile(coords, done) {
       const tile = document.createElement("canvas");
+      tile.classList.add("fe-loss-tile");
       const size = this.getTileSize();
       tile.width = size.x;
       tile.height = size.y;
@@ -133,9 +139,9 @@ export function createForestMap(containerId) {
 
   const gfwLayer = new GfwCanvasLayer({
     tileSize: 256,
-    maxNativeZoom: 12,
+    maxNativeZoom: 14,
     maxZoom: 18,
-    opacity: 0.88,
+    opacity: 0.85,
     zIndex: 250
   }).addTo(map);
 
@@ -151,6 +157,11 @@ export function createForestMap(containerId) {
     baseLayer.eachLayer((lyr) => {
       if (typeof lyr.bringToBack === "function") lyr.bringToBack();
     });
+  }
+
+  function setLossOpacity(value01) {
+    const clamped = Math.max(0, Math.min(1, Number(value01)));
+    gfwLayer.setOpacity(clamped);
   }
 
   function updateLossOverlay({ fromYear, toYear, visible }) {
@@ -237,6 +248,14 @@ export function createForestMap(containerId) {
         if (onInspectSatellite) onInspectSatellite(c);
       });
 
+      const s2Link = document.createElement("a");
+      s2Link.className = "fe-popup-btn";
+      s2Link.href = sentinel2Url(c.lat, c.lon);
+      s2Link.target = "_blank";
+      s2Link.rel = "noopener noreferrer";
+      s2Link.title = "Open latest Copernicus Sentinel-2 L2A optical imagery";
+      s2Link.textContent = "Sentinel-2";
+
       const sumalLink = document.createElement("a");
       sumalLink.className = "fe-popup-btn";
       sumalLink.href = "https://inspectorulpadurii.ro/";
@@ -251,9 +270,13 @@ export function createForestMap(containerId) {
       gmapsLink.rel = "noopener noreferrer";
       gmapsLink.textContent = "Maps";
 
-      actions.append(satBtn, sumalLink, gmapsLink);
+      actions.append(satBtn, s2Link, sumalLink, gmapsLink);
       popupEl.append(badge, metrics, actions);
-      marker.bindPopup(popupEl, { maxWidth: 260 });
+      marker.bindPopup(popupEl, { maxWidth: 270 });
+      marker.on("click", (ev) => {
+        lastMarkerClickMs = performance.now();
+        if (ev.originalEvent) L.DomEvent.stopPropagation(ev);
+      });
       marker.addTo(hotspotLayer);
     }
   }
@@ -277,9 +300,87 @@ export function createForestMap(containerId) {
       meta.textContent = `NASA EONET · ${ev.date} · ${ev.status}`;
       wrap.append(t, meta);
       m.bindPopup(wrap);
+      m.on("click", (evClick) => {
+        lastMarkerClickMs = performance.now();
+        if (evClick.originalEvent) L.DomEvent.stopPropagation(evClick);
+      });
       m.addTo(wildfireLayer);
     }
   }
+
+  function buildPixelPopupNode(hit) {
+    const wrap = document.createElement("div");
+    wrap.className = "fe-popup";
+
+    const badge = document.createElement("span");
+    badge.className = "fe-popup-badge";
+    if (hit.lossYear) {
+      badge.style.color =
+        hit.lossYear >= 2021 ? "#EF4444" : hit.lossYear >= 2015 ? "#F59E0B" : "#D9B35C";
+      badge.textContent = `30m Pixel Loss · ${hit.lossYear}`;
+    } else {
+      badge.style.color = "#34D399";
+      badge.textContent = "No Canopy Loss (2001–2025)";
+    }
+
+    const metrics = document.createElement("div");
+    metrics.className = "fe-popup-metrics";
+    metrics.innerHTML =
+      `<div><span>Loss Year:</span> <strong>${hit.lossYear ? hit.lossYear : "Intact (01–25)"}</strong></div>` +
+      `<div><span>Pixel Density:</span> <strong>${hit.lossYear ? `${hit.intensity}%` : "0%"}</strong></div>` +
+      `<div><span>Dataset:</span> <strong>Hansen ${hit.version} · z${hit.zoom}</strong></div>` +
+      `<div><span>Coordinates:</span> <strong>${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}</strong></div>`;
+
+    const note = document.createElement("div");
+    note.className = "fe-popup-note";
+    note.textContent = hit.lossYear
+      ? "Note: Esri World Imagery can trail recent Landsat cuts by 2–5 yrs. Cross-check current canopy in Sentinel-2 L2A."
+      : "No Hansen v1.13 tree cover loss event encoded at this 30m pixel between 2001 and 2025.";
+
+    const actions = document.createElement("div");
+    actions.className = "fe-popup-actions";
+
+    const s2A = document.createElement("a");
+    s2A.className = "fe-popup-btn primary";
+    s2A.href = sentinel2Url(hit.lat, hit.lon);
+    s2A.target = "_blank";
+    s2A.rel = "noopener noreferrer";
+    s2A.textContent = "Sentinel-2 (Latest)";
+
+    const sumalA = document.createElement("a");
+    sumalA.className = "fe-popup-btn";
+    sumalA.href = "https://inspectorulpadurii.ro/";
+    sumalA.target = "_blank";
+    sumalA.rel = "noopener noreferrer";
+    sumalA.textContent = "SUMAL 2.0";
+
+    actions.append(s2A, sumalA);
+    wrap.append(badge, metrics, note, actions);
+    return wrap;
+  }
+
+  let activePixelReqId = 0;
+  map.on("click", async (ev) => {
+    if (performance.now() - lastMarkerClickMs < 120) return;
+    const reqId = ++activePixelReqId;
+    const { lat, lng } = ev.latlng;
+    const sampleZ = Math.min(14, Math.max(12, Math.round(map.getZoom())));
+
+    const loading = document.createElement("div");
+    loading.className = "fe-popup fe-popup-loading";
+    loading.textContent = "Sampling 30m Hansen pixel...";
+
+    const popup = L.popup({ maxWidth: 280 }).setLatLng(ev.latlng).setContent(loading).openOn(map);
+    try {
+      const hit = await samplePixelAtLatLon(lat, lng, sampleZ);
+      if (reqId !== activePixelReqId) return;
+      popup.setContent(buildPixelPopupNode(hit));
+      popup.update();
+    } catch {
+      if (reqId !== activePixelReqId) return;
+      loading.textContent = "Could not sample Hansen pixel tile.";
+    }
+  });
 
   function inspectHotspot(cluster) {
     setBasemap("satellite");
@@ -289,6 +390,7 @@ export function createForestMap(containerId) {
   return {
     map,
     setBasemap,
+    setLossOpacity,
     updateLossOverlay,
     fitBbox,
     getCurrentBbox,

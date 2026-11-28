@@ -21,18 +21,20 @@ A zero-backend geospatial intelligence web platform for monitoring **Carpathian 
 
 ## Key Capabilities
 
-- **Client-Side 30m Satellite Raster Decoding (`docs/src/api/gfwTiles.js`)**: Fetches Hansen / University of Maryland Global Forest Change `v1.13` encoded PNG tiles directly from `tiles.globalforestwatch.org`, decodes pixel-level loss year (`2001–2025` from Blue channel `1..25`) and sub-pixel intensity (`Red / 255`) using exact Web Mercator ground pixel areas, and renders a live filtered canvas overlay onto Leaflet.
+- **Client-Side 30m Satellite Raster Decoding (`docs/src/api/gfwTiles.js`)**: Fetches Hansen / University of Maryland Global Forest Change `v1.13` encoded PNG tiles directly from `tiles.globalforestwatch.org`, decodes pixel-level loss year (`2001–2025` from Blue channel `1..25`) and sub-pixel intensity (`Red / 255`) using exact Web Mercator ground pixel areas, and renders a crisp (`image-rendering: pixelated`) canvas overlay onto Leaflet with live opacity adjustment (`0–100%`).
+- **Click-Anywhere 30m Pixel Year Inspector**: Click any point on the map to sample the exact underlying 30m Hansen pixel (`lossYear`, canopy loss density `%`, dataset version, and coordinates) alongside context on Esri mosaic imagery lag vs recent Landsat detections.
 - **5-Point DEM Terrain Slope Enrichment (`docs/src/api/elevationApi.js`)**: Batches center + cardinal (`±250 m` N/S/E/W) elevation queries per detected cluster in a single Open-Meteo DEM API call to compute terrain slope (`degrees` & `%`) alongside altitude (`m`).
 - **Composite Terrain Erosion Risk Index (`docs/src/engine/riskEngine.js`)**: Scores each hotspot `0–100` across **Altitude** (`600–1300 m+`), **Terrain Slope** (`5°–25°+`), **Log Canopy Loss Area**, and **Recent 5-Year Recency**, classifying clusters into `Critical`, `High`, `Moderate`, and `Low` risk bands.
 - **6 Carpathian Presets + Arbitrary Viewport Scanning**: Switch between `Maramureș — Munții Rodnei`, `Suceava — Bucovina (Obcinele)`, `Apuseni — Munții Bihor`, `Brașov — Munții Bârsei`, `Făgăraș — Versantul Sudic`, and `Vrancea — Carpații de Curbură`, or pan/zoom anywhere in Europe and click **Analyze Map View**.
-- **Interactive Inspection & Cross-Verification**: Toggle between `Esri Dark Gray Canvas`, `Esri World Imagery (Satellite)`, and `OpenTopoMap`; click **Inspect** on any hotspot to fly straight to `z14` satellite imagery, or jump to Romania's official **SUMAL 2.0 (`inspectorulpadurii.ro`)** portal to cross-check active timber permits.
+- **Interactive Inspection & Cross-Verification**: Toggle between `Esri Dark Gray Canvas`, `Esri World Imagery (Satellite)`, and `OpenTopoMap`; click **Inspect** on any hotspot to fly straight to `z14` satellite imagery, launch a targeted **Copernicus Sentinel-2 L2A (Latest)** optical frame at exact coordinates, or jump to Romania's official **SUMAL 2.0 (`inspectorulpadurii.ro`)** portal to cross-check active timber permits.
 - **Full Reporting & Data Export**: Sortable hotspot table, custom `From`/`To` year range filtering (`< 30 ms` cached re-scoring), **Export CSV**, **Export GeoJSON**, clipboard **Share Link** (`?zone=...&bbox=...&from=...&to=...`), **Print Dossier** stylesheet, and instant **Dark / Light** theme toggle.
 
 ## Live Open-Data APIs
 
 | Data Layer | Provider & Endpoint | Usage in Browser | Auth / CORS |
 | :--- | :--- | :--- | :---: |
-| **30m Canopy Loss (`2001–2025`)** | `tiles.globalforestwatch.org/umd_tree_cover_loss/v1.13/tcd_30/{z}/{x}/{y}.png` | Annual hectare totals, hotspot clustering, live canvas overlay | Keyless · `CORS=*` |
+| **30m Canopy Loss (`2001–2025`)** | `tiles.globalforestwatch.org/umd_tree_cover_loss/v1.13/tcd_30/{z}/{x}/{y}.png` | Annual hectare totals, pixel year inspector, crisp canvas overlay | Keyless · `CORS=*` |
+| **Latest Optical Sentinel-2 L2A** | `dataspace.copernicus.eu/browser/?zoom=15&lat=...&lng=...&datasetId=S2_L2A_CDAS` | Coordinate deep links from hotspots, table (`S2`), and pixel popups | Keyless deep link |
 | **Elevation & Slope Stencil** | `api.open-meteo.com/v1/elevation` | Batched 5-point cardinal elevation (`m`) & slope (`°`) per cluster | Keyless · `CORS=*` |
 | **Mountain Weather & Runoff** | `api.open-meteo.com/v1/forecast` | Live temp, humidity, wind, and 7-day precipitation soil-wash badge | Keyless · `CORS=*` |
 | **Base Maps & Satellite** | `Esri Dark Gray Canvas`, `Esri World Imagery`, `OpenTopoMap` | Inspection zoom (`z14`) onto cleared ridges & topographic contours | Keyless · `CORS=*` |

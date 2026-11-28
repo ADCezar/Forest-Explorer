@@ -264,3 +264,39 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
     clusters
   };
 }
+
+export async function samplePixelAtLatLon(lat, lon, z = 12) {
+  const n = 2 ** z;
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const rad = (clampedLat * Math.PI) / 180;
+  const xFloat = ((lon + 180) / 360) * n;
+  const yFloat = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+
+  const tx = Math.max(0, Math.min(n - 1, Math.floor(xFloat)));
+  const ty = Math.max(0, Math.min(n - 1, Math.floor(yFloat)));
+  const decoded = await fetchTileRaster(z, tx, ty);
+
+  if (!decoded || decoded.empty || !decoded.data) {
+    return { lossYear: null, intensity: 0, version: decoded?.version || "v1.13", lat, lon, zoom: z };
+  }
+
+  const px = Math.max(0, Math.min(decoded.width - 1, Math.floor((xFloat - tx) * decoded.width)));
+  const py = Math.max(0, Math.min(decoded.height - 1, Math.floor((yFloat - ty) * decoded.height)));
+  const idx = (py * decoded.width + px) * 4;
+  const a = decoded.data[idx + 3];
+  const b = decoded.data[idx + 2];
+  const r = decoded.data[idx];
+
+  if (a > 0 && b >= 1 && b <= 25) {
+    return {
+      lossYear: 2000 + b,
+      intensity: Math.round((r / 255) * 100),
+      version: decoded.version,
+      lat,
+      lon,
+      zoom: z
+    };
+  }
+
+  return { lossYear: null, intensity: 0, version: decoded.version, lat, lon, zoom: z };
+}

@@ -76,6 +76,14 @@ class ForestExplorerTests(unittest.TestCase):
         for p in required:
             self.assertTrue(p.exists(), f"Missing required file: {p.relative_to(REPO_ROOT)}")
 
+        gfw_js = (DOCS_DIR / "src" / "api" / "gfwTiles.js").read_text(encoding="utf-8")
+        map_js = (DOCS_DIR / "src" / "ui" / "mapView.js").read_text(encoding="utf-8")
+        html = (DOCS_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("samplePixelAtLatLon", gfw_js)
+        self.assertIn("dataspace.copernicus.eu/browser/", map_js)
+        self.assertIn("fe-loss-tile", map_js)
+        self.assertIn("range-loss-opacity", html)
+
         wf = (REPO_ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
         self.assertIn("path: ./docs", wf)
         self.assertNotIn("npm run build", wf)
