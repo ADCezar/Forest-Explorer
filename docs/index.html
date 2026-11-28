@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Forest-Explorer v2.0 — Satellite Deforestation & Alpine Erosion Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 5 13h4l-3 6h12l-3-6h4L12 3Z" />
+          </svg>
+        </span>
+        <div>
+          <h1>Forest-Explorer <span class="ver-tag mono">v2.0</span></h1>
+          <p class="subtitle">Hansen UMD v1.13 (2001–2025) 30m satellite loss · Open-Meteo DEM slope · Romanian Carpathians</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="live-status-pill" class="status-badge mono">
+          <span class="status-dot"></span>
+          <span id="live-status-text">Initializing telemetry...</span>
+        </span>
+        <button type="button" id="btn-share" class="action-btn print-hide" title="Copy shareable dossier link">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="6" cy="12" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <path d="m8.59 13.51 6.83 3.98" />
+            <path d="m15.41 6.51-6.82 3.98" />
+          </svg>
+          <span>Share</span>
+        </button>
+        <button type="button" id="btn-print" class="action-btn print-hide" title="Print investigation report">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+            <path d="M6 9V3h12v6" />
+            <rect x="6" y="14" width="12" height="8" rx="1" />
+          </svg>
+          <span>Print</span>
+        </button>
+        <button type="button" id="btn-theme" class="icon-btn print-hide" title="Toggle Dark / Light theme" aria-label="Toggle theme">
+          <svg id="icon-theme" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+        <a class="repo-link print-hide" href="https://github.com/ADCezar/Forest-Explorer" target="_blank" rel="noopener noreferrer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+            <path d="M9 18c-4.51 2-5-2-7-2" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Control Bar -->
+    <section class="control-bar panel print-hide" aria-label="Sector and temporal filters">
+      <div class="ctrl-group ctrl-sector">
+        <label for="select-sector" class="micro-label">Carpathian Sector</label>
+        <div class="ctrl-inline">
+          <select id="select-sector" class="fe-select"></select>
+          <button type="button" id="btn-analyze-view" class="ghost-btn" title="Analyze current Leaflet map viewport">
+            Analyze Map View
+          </button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="micro-label">Loss Window (Hansen v1.13)</span>
+        <div class="ctrl-inline">
+          <select id="select-from-year" class="fe-select mini mono" aria-label="From year"></select>
+          <span class="range-sep">to</span>
+          <select id="select-to-year" class="fe-select mini mono" aria-label="To year"></select>
+          <div class="pill-group" role="group" aria-label="Quick year presets">
+            <button type="button" class="pill-btn active" data-range="2001-2025">All (01–25)</button>
+            <button type="button" class="pill-btn" data-range="2020-2025">2020–25</button>
+            <button type="button" class="pill-btn" data-range="2023-2025">2023–25</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="micro-label">Map Layers</span>
+        <div class="ctrl-inline">
+          <div id="basemap-seg" class="segmented" role="radiogroup" aria-label="Basemap switcher">
+            <button type="button" class="seg-btn active" data-basemap="dark">Dark</button>
+            <button type="button" class="seg-btn" data-basemap="satellite">Satellite</button>
+            <button type="button" class="seg-btn" data-basemap="topo">Topo</button>
+          </div>
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggle-loss-layer" checked />
+            <span>30m Loss Layer</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Live KPI Cards -->
+    <section class="kpi-grid" aria-label="Sector key metrics">
+      <article class="kpi-card">
+        <span class="micro-label">Total Canopy Loss</span>
+        <strong id="kpi-loss-ha" class="mono">—</strong>
+        <span id="kpi-loss-sub" class="kpi-sub">Decoding satellite tiles...</span>
+      </article>
+
+      <article class="kpi-card">
+        <span class="micro-label">Alpine Risk (&ge;800 m)</span>
+        <strong id="kpi-alpine" class="mono">—</strong>
+        <span id="kpi-alpine-sub" class="kpi-sub">Sampling Open-Meteo DEM...</span>
+      </article>
+
+      <article class="kpi-card">
+        <span class="micro-label">Sector Weather &amp; 7d Runoff</span>
+        <strong id="kpi-weather" class="mono">—</strong>
+        <span id="kpi-weather-sub" class="kpi-sub">Fetching mountain forecast...</span>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-row-top">
+          <span class="micro-label">Romania Forest Cover</span>
+          <div id="macro-spark" class="macro-spark"></div>
+        </div>
+        <strong id="kpi-macro" class="mono">—</strong>
+        <span id="kpi-macro-sub" class="kpi-sub">World Bank + NASA EONET</span>
+      </article>
+    </section>
+
+    <!-- Map + Investigation Brief -->
+    <section class="workspace-grid">
+      <div class="panel map-panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="map-title">Geospatial Monitor — Maramureș</h2>
+            <p class="panel-desc">30m Hansen loss pixels + elevation/slope hotspots. Click any circle to inspect Satellite imagery or verify active permits in SUMAL 2.0.</p>
+          </div>
+          <div class="map-legend mono">
+            <span class="leg"><span class="dot early"></span>01–14</span>
+            <span class="leg"><span class="dot mid"></span>15–20</span>
+            <span class="leg"><span class="dot recent"></span>21–25</span>
+          </div>
+        </div>
+        <div class="map-box">
+          <div id="forest-map"></div>
+          <div id="map-loader" class="map-loader">
+            <div class="spinner"></div>
+            <span id="map-loader-text" class="mono">Fetching satellite tiles...</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel brief-panel">
+        <div class="panel-head">
+          <h2>Investigation Brief</h2>
+          <span id="sector-region-tag" class="mono tag-pill">Carpathians</span>
+        </div>
+        <p id="brief-text" class="brief-copy">Awaiting tile analysis...</p>
+
+        <div class="divider"></div>
+
+        <div class="top-hotspot-box" id="top-hotspot-card">
+          <span class="micro-label">Highest Vulnerability Cluster</span>
+          <div id="top-hotspot-body" class="top-hotspot-body">—</div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="ethical-note">
+          <strong>Methodology &amp; Verification Note:</strong> Satellite canopy cover loss tracks tree height removal across all causes (authorized harvesting, windthrow, fire, and potential illegal logging). Cross-reference target coordinates against <a href="https://inspectorulpadurii.ro/" target="_blank" rel="noopener noreferrer">inspectorulpadurii.ro</a> (SUMAL 2.0) for active transport permit status.
+        </div>
+      </aside>
+    </section>
+
+    <!-- Analytics Charts -->
+    <section class="charts-grid" aria-label="Temporal and altitudinal analytics">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Annual Tree Cover Loss (2001–2025)</h2>
+            <p class="panel-desc">Hectares per year decoded directly from Hansen v1.13 red/blue raster channels. Selected window highlighted.</p>
+          </div>
+        </div>
+        <div id="annual-chart"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Hotspot Elevation Distribution</h2>
+            <p class="panel-desc">Breakdown across alpine (&gt;1000 m), montane (800–1000 m), and foothill zones.</p>
+          </div>
+        </div>
+        <div id="elevation-chart"></div>
+      </div>
+    </section>
+
+    <!-- Hotspots Table -->
+    <section class="panel table-panel" aria-label="Detected deforestation hotspots">
+      <div class="panel-head table-head">
+        <div>
+          <h2>Detected Deforestation Hotspots (<span id="hotspot-count" class="mono">0</span>)</h2>
+          <p class="panel-desc">Ranked by composite Terrain Erosion Risk Score (Altitude + Slope + Area + Recency). Click any header to sort, or click Inspect to zoom on Satellite.</p>
+        </div>
+        <div class="export-btns print-hide">
+          <button type="button" id="btn-export-csv" class="ghost-btn">Export CSV</button>
+          <button type="button" id="btn-export-geojson" class="ghost-btn">Export GeoJSON</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="hotspot-table">
+          <thead>
+            <tr>
+              <th data-sort="rank">#</th>
+              <th data-sort="riskScore" class="sorted">Risk Score</th>
+              <th data-sort="lossHa">Loss Area</th>
+              <th data-sort="recentHa">Recent 5y</th>
+              <th data-sort="elevation">Elevation</th>
+              <th data-sort="slopeDeg">Slope</th>
+              <th data-sort="peakYear">Peak Year</th>
+              <th>Coordinates</th>
+              <th class="print-hide">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="hotspots-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Forest-Explorer v2.0 · Data: Hansen/UMD GFW v1.13, Open-Meteo DEM &amp; Weather, World Bank, NASA EONET, Esri Imagery</span>
+      <span id="tile-tech-note" class="mono">—</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

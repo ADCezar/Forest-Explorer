@@ -1,0 +1,300 @@
+/**
+ * Interactive Leaflet Map Controller:
+ *   - 3 basemaps: Dark Tactical (Carto), Esri World Imagery (Satellite), OpenTopoMap
+ *   - Live Hansen UMD 30m Canopy Loss Canvas GridLayer filtered by [fromYear, toYear]
+ *   - Hotspot Risk Markers + Satellite Zoom Inspector + Regional Wildfire Markers
+ */
+
+import { fetchTileRaster } from "../api/gfwTiles.js";
+
+const BASEMAPS = {
+  dark: {
+    urls: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+    ],
+    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
+    maxNativeZoom: 16,
+    maxZoom: 18
+  },
+  satellite: {
+    urls: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+    ],
+    attribution: "&copy; Esri World Imagery",
+    maxNativeZoom: 17,
+    maxZoom: 18
+  },
+  topo: {
+    urls: [
+      "https://tile.opentopomap.org/{z}/{x}/{y}.png"
+    ],
+    attribution: "&copy; OpenTopoMap (CC-BY-SA)",
+    maxNativeZoom: 17,
+    maxZoom: 17
+  }
+};
+
+const RISK_COLORS = {
+  Critical: "#EF4444",
+  High: "#F59E0B",
+  Moderate: "#3B82F6",
+  Low: "#10B981"
+};
+
+export function createForestMap(containerId) {
+  const L = window.L;
+  if (!L) throw new Error("Leaflet library failed to load.");
+
+  const map = L.map(containerId, {
+    center: [47.65, 24.75],
+    zoom: 10,
+    zoomControl: true
+  });
+
+  function buildBaseLayer(key) {
+    const cfg = BASEMAPS[key];
+    return L.layerGroup(
+      cfg.urls.map((u, idx) =>
+        L.tileLayer(u, {
+          attribution: idx === 0 ? cfg.attribution : "",
+          maxNativeZoom: cfg.maxNativeZoom,
+          maxZoom: cfg.maxZoom,
+          zIndex: idx + 1
+        })
+      )
+    );
+  }
+
+  let currentBasemapKey = "dark";
+  let baseLayer = buildBaseLayer("dark").addTo(map);
+
+  let overlayState = { fromYear: 2001, toYear: 2025, visible: true };
+
+  const GfwCanvasLayer = L.GridLayer.extend({
+    createTile(coords, done) {
+      const tile = document.createElement("canvas");
+      const size = this.getTileSize();
+      tile.width = size.x;
+      tile.height = size.y;
+
+      if (!overlayState.visible) {
+        setTimeout(() => done(null, tile), 0);
+        return tile;
+      }
+
+      fetchTileRaster(coords.z, coords.x, coords.y)
+        .then((decoded) => {
+          if (!decoded || decoded.empty || !decoded.data) {
+            done(null, tile);
+            return;
+          }
+
+          tile.width = decoded.width;
+          tile.height = decoded.height;
+          const ctx = tile.getContext("2d");
+          const out = ctx.createImageData(decoded.width, decoded.height);
+          const src = decoded.data;
+          const dst = out.data;
+          const { fromYear, toYear } = overlayState;
+
+          for (let i = 0; i < src.length; i += 4) {
+            if (src[i + 3] === 0) continue;
+            const b = src[i + 2];
+            if (b < 1 || b > 25) continue;
+            const year = 2000 + b;
+            if (year < fromYear || year > toYear) continue;
+
+            const intensity = src[i];
+            if (year >= 2021) {
+              dst[i] = 239;
+              dst[i + 1] = 68;
+              dst[i + 2] = 68;
+            } else if (year >= 2015) {
+              dst[i] = 245;
+              dst[i + 1] = 158;
+              dst[i + 2] = 11;
+            } else {
+              dst[i] = 217;
+              dst[i + 1] = 179;
+              dst[i + 2] = 92;
+            }
+            dst[i + 3] = Math.max(135, Math.min(242, 118 + Math.round(intensity * 0.48)));
+          }
+
+          ctx.putImageData(out, 0, 0);
+          done(null, tile);
+        })
+        .catch(() => done(null, tile));
+
+      return tile;
+    }
+  });
+
+  const gfwLayer = new GfwCanvasLayer({
+    tileSize: 256,
+    maxNativeZoom: 12,
+    maxZoom: 18,
+    opacity: 0.88,
+    zIndex: 250
+  }).addTo(map);
+
+  const bboxLayer = L.layerGroup().addTo(map);
+  const hotspotLayer = L.layerGroup().addTo(map);
+  const wildfireLayer = L.layerGroup().addTo(map);
+
+  function setBasemap(key) {
+    if (!BASEMAPS[key] || key === currentBasemapKey) return;
+    currentBasemapKey = key;
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseLayer = buildBaseLayer(key).addTo(map);
+    baseLayer.eachLayer((lyr) => {
+      if (typeof lyr.bringToBack === "function") lyr.bringToBack();
+    });
+  }
+
+  function updateLossOverlay({ fromYear, toYear, visible }) {
+    overlayState = { fromYear, toYear, visible };
+    if (visible && !map.hasLayer(gfwLayer)) {
+      gfwLayer.addTo(map);
+    } else if (!visible && map.hasLayer(gfwLayer)) {
+      map.removeLayer(gfwLayer);
+      return;
+    }
+    gfwLayer.redraw();
+  }
+
+  function fitBbox(bbox) {
+    if (!bbox || bbox.length !== 4) return;
+    const [minLat, minLon, maxLat, maxLon] = bbox;
+    map.fitBounds([[minLat, minLon], [maxLat, maxLon]], { padding: [18, 18] });
+  }
+
+  function getCurrentBbox() {
+    const b = map.getBounds();
+    return [
+      Number(b.getSouth().toFixed(4)),
+      Number(b.getWest().toFixed(4)),
+      Number(b.getNorth().toFixed(4)),
+      Number(b.getEast().toFixed(4))
+    ];
+  }
+
+  function renderSectorData(bbox, hotspots, onInspectSatellite) {
+    bboxLayer.clearLayers();
+    hotspotLayer.clearLayers();
+
+    if (bbox && bbox.length === 4) {
+      L.rectangle(
+        [[bbox[0], bbox[1]], [bbox[2], bbox[3]]],
+        {
+          color: "#34D399",
+          weight: 1.5,
+          dashArray: "5 5",
+          fill: false,
+          opacity: 0.75
+        }
+      ).addTo(bboxLayer);
+    }
+
+    for (const c of hotspots || []) {
+      const col = RISK_COLORS[c.riskBand] || RISK_COLORS.Moderate;
+      const radius = Math.max(6, Math.min(18, 4.5 + Math.sqrt(c.lossHa) * 0.85));
+
+      const marker = L.circleMarker([c.lat, c.lon], {
+        radius,
+        color: col,
+        fillColor: col,
+        fillOpacity: 0.36,
+        weight: 2
+      });
+
+      const popupEl = document.createElement("div");
+      popupEl.className = "fe-popup";
+
+      const badge = document.createElement("span");
+      badge.className = "fe-popup-badge";
+      badge.style.color = col;
+      badge.textContent = `#${c.rank} · ${c.riskBand} Risk (${c.riskScore}/100)`;
+
+      const metrics = document.createElement("div");
+      metrics.className = "fe-popup-metrics";
+      metrics.innerHTML =
+        `<div><span>Canopy Loss:</span> <strong>${c.lossHa.toFixed(1)} ha</strong></div>` +
+        `<div><span>Recent 5y:</span> <strong>${c.recentHa.toFixed(1)} ha</strong></div>` +
+        `<div><span>Elevation / Slope:</span> <strong>${c.elevation} m · ${c.slopeDeg}°</strong></div>` +
+        `<div><span>Peak Year:</span> <strong>${c.peakYear}</strong></div>` +
+        `<div><span>Coordinates:</span> <strong>${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</strong></div>`;
+
+      const actions = document.createElement("div");
+      actions.className = "fe-popup-actions";
+
+      const satBtn = document.createElement("button");
+      satBtn.type = "button";
+      satBtn.className = "fe-popup-btn primary";
+      satBtn.textContent = "Inspect Satellite";
+      satBtn.addEventListener("click", () => {
+        if (onInspectSatellite) onInspectSatellite(c);
+      });
+
+      const sumalLink = document.createElement("a");
+      sumalLink.className = "fe-popup-btn";
+      sumalLink.href = "https://inspectorulpadurii.ro/";
+      sumalLink.target = "_blank";
+      sumalLink.rel = "noopener noreferrer";
+      sumalLink.textContent = "SUMAL 2.0";
+
+      const gmapsLink = document.createElement("a");
+      gmapsLink.className = "fe-popup-btn";
+      gmapsLink.href = `https://www.google.com/maps?q=${c.lat.toFixed(5)},${c.lon.toFixed(5)}&t=k`;
+      gmapsLink.target = "_blank";
+      gmapsLink.rel = "noopener noreferrer";
+      gmapsLink.textContent = "Maps";
+
+      actions.append(satBtn, sumalLink, gmapsLink);
+      popupEl.append(badge, metrics, actions);
+      marker.bindPopup(popupEl, { maxWidth: 260 });
+      marker.addTo(hotspotLayer);
+    }
+  }
+
+  function renderWildfires(events) {
+    wildfireLayer.clearLayers();
+    for (const ev of events || []) {
+      const m = L.circleMarker([ev.lat, ev.lon], {
+        radius: 6,
+        color: "#FB7185",
+        fillColor: "#FB7185",
+        fillOpacity: 0.75,
+        weight: 2
+      });
+      const wrap = document.createElement("div");
+      wrap.className = "fe-popup";
+      const t = document.createElement("strong");
+      t.textContent = ev.title;
+      const meta = document.createElement("div");
+      meta.className = "fe-popup-metrics";
+      meta.textContent = `NASA EONET · ${ev.date} · ${ev.status}`;
+      wrap.append(t, meta);
+      m.bindPopup(wrap);
+      m.addTo(wildfireLayer);
+    }
+  }
+
+  function inspectHotspot(cluster) {
+    setBasemap("satellite");
+    map.flyTo([cluster.lat, cluster.lon], 14, { duration: 0.8 });
+  }
+
+  return {
+    map,
+    setBasemap,
+    updateLossOverlay,
+    fitBbox,
+    getCurrentBbox,
+    renderSectorData,
+    renderWildfires,
+    inspectHotspot,
+    getBasemapKey: () => currentBasemapKey
+  };
+}

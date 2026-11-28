@@ -1,0 +1,115 @@
+"""Automated math, risk scoring, structure, and hygiene tests for Forest-Explorer v2.0."""
+
+import math
+import re
+import unittest
+from pathlib import Path
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DOCS_DIR = REPO_ROOT / "docs"
+
+
+def lat_lon_to_tile(lat: float, lon: float, z: int) -> tuple[int, int]:
+    n = 2 ** z
+    clamped = max(-85.05112878, min(85.05112878, lat))
+    x = math.floor(((lon + 180.0) / 360.0) * n)
+    rad = math.radians(clamped)
+    y = math.floor(((1.0 - math.log(math.tan(rad) + 1.0 / math.cos(rad)) / math.pi) / 2.0) * n)
+    return max(0, min(n - 1, x)), max(0, min(n - 1, y))
+
+
+def pixel_area_ha(lat: float, z: int, tile_size: int = 512) -> float:
+    px_m = (40075016.686 * math.cos(math.radians(lat))) / (tile_size * (2 ** z))
+    return (px_m * px_m) / 10000.0
+
+
+def compute_erosion_risk(elevation: float, slope_deg: float, loss_ha: float, recent_ha: float) -> tuple[int, str]:
+    alt = max(0.0, min(1.0, (elevation - 600.0) / 700.0)) * 35.0
+    slope = max(0.0, min(1.0, (slope_deg - 5.0) / 20.0)) * 25.0
+    area = min(25.0, (math.log1p(max(0.0, loss_ha)) / math.log1p(180.0)) * 25.0)
+    recency = (max(0.0, min(1.0, recent_ha / loss_ha)) * 15.0) if loss_ha > 0.01 else 0.0
+    score = round(max(0.0, min(100.0, alt + slope + area + recency)))
+    if score >= 70:
+        band = "Critical"
+    elif score >= 50:
+        band = "High"
+    elif score >= 30:
+        band = "Moderate"
+    else:
+        band = "Low"
+    return score, band
+
+
+class ForestExplorerTests(unittest.TestCase):
+    def test_mercator_tile_math_and_pixel_area(self):
+        tx, ty = lat_lon_to_tile(47.65, 24.75, 10)
+        self.assertEqual((tx, ty), (582, 357))
+        ha = pixel_area_ha(47.65, 10, 512)
+        # At 47.65N zoom 10 with 512px tile, ground pixel is ~51.5m (~0.265 ha)
+        self.assertGreater(ha, 0.20)
+        self.assertLess(ha, 0.35)
+
+    def test_erosion_risk_model_bounds_and_monotonicity(self):
+        low_score, low_band = compute_erosion_risk(420, 3.0, 2.0, 0.0)
+        high_score, high_band = compute_erosion_risk(1420, 28.0, 140.0, 120.0)
+        self.assertEqual(low_band, "Low")
+        self.assertEqual(high_band, "Critical")
+        self.assertGreaterEqual(low_score, 0)
+        self.assertLessEqual(high_score, 100)
+        self.assertGreater(high_score, low_score)
+
+    def test_required_modules_and_workflow_present(self):
+        required = [
+            DOCS_DIR / "index.html",
+            DOCS_DIR / "styles.css",
+            DOCS_DIR / "src" / "app.js",
+            DOCS_DIR / "src" / "api" / "gfwTiles.js",
+            DOCS_DIR / "src" / "api" / "elevationApi.js",
+            DOCS_DIR / "src" / "api" / "contextApis.js",
+            DOCS_DIR / "src" / "engine" / "riskEngine.js",
+            DOCS_DIR / "src" / "ui" / "charts.js",
+            DOCS_DIR / "src" / "ui" / "mapView.js",
+            REPO_ROOT / ".github" / "workflows" / "deploy.yml",
+            REPO_ROOT / "LICENSE",
+        ]
+        for p in required:
+            self.assertTrue(p.exists(), f"Missing required file: {p.relative_to(REPO_ROOT)}")
+
+        wf = (REPO_ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+        self.assertIn("path: ./docs", wf)
+        self.assertNotIn("npm run build", wf)
+
+    def test_no_dead_api_legacy_strings_secrets_or_sparkles(self):
+        banned = [
+            re.compile(r"zebra[h]ack", re.IGNORECASE),
+            re.compile(r"tema4-[t]w", re.IGNORECASE),
+            re.compile(r"proiect-final-[A]DCezar", re.IGNORECASE),
+            re.compile(r"AIza[S]y[0-9A-Za-z_-]{12,}"),
+            re.compile(r"sk-[p]roj-[0-9A-Za-z_-]{12,}"),
+        ]
+        exts = {".html", ".css", ".js", ".yml", ".md", ".py"}
+        for path in REPO_ROOT.rglob("*"):
+            if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
+                continue
+            if path.suffix.lower() in exts:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for pat in banned:
+                    self.assertIsNone(pat.search(text), f"Legacy/banned match in {path.relative_to(REPO_ROOT)}")
+            if path.suffix.lower() in {".html", ".css", ".js"}:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                self.assertNotIn("\u2726", text, f"Sparkle glyph forbidden in {path.name}")
+                self.assertNotIn("\u2728", text, f"Sparkles emoji forbidden in {path.name}")
+
+    def test_screenshots_have_zero_metadata(self):
+        assets_dir = DOCS_DIR / "assets"
+        if not assets_dir.exists():
+            return
+        for png in assets_dir.glob("*.png"):
+            with Image.open(png) as im:
+                self.assertEqual(len(im.getexif()), 0, f"EXIF metadata in {png.name}")
+                self.assertEqual(dict(im.info), {}, f"PNG metadata in {png.name}")
+
+
+if __name__ == "__main__":
+    unittest.main()
