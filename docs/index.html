@@ -28,7 +28,7 @@
         </span>
         <div>
           <h1>Forest-Explorer <span class="ver-tag mono">v2.0</span></h1>
-          <p class="subtitle">Hansen UMD v1.13 (2001–2025) 30m satellite loss · Open-Meteo DEM slope · Romanian Carpathians</p>
+          <p id="header-subtitle" class="subtitle">Hansen UMD v1.13 (2001–2025) 30m satellite loss · Open-Meteo DEM slope · Romanian Carpathians</p>
         </div>
       </div>
 
@@ -88,12 +88,12 @@
 
       <div id="advanced-filters" class="advanced-filters">
         <div class="ctrl-group">
-          <span class="micro-label">Loss Window (Hansen v1.13)</span>
+          <span id="loss-window-label" class="micro-label">Loss Window (Hansen v1.13)</span>
           <div class="ctrl-inline">
             <select id="select-from-year" class="fe-select mini mono" aria-label="From year"></select>
             <span class="range-sep">to</span>
             <select id="select-to-year" class="fe-select mini mono" aria-label="To year"></select>
-            <div class="pill-group" role="group" aria-label="Quick year presets">
+            <div id="year-presets-group" class="pill-group" role="group" aria-label="Quick year presets">
               <button type="button" class="pill-btn active" data-range="2001-2025" aria-pressed="true">All (01–25)</button>
               <button type="button" class="pill-btn" data-range="2020-2025" aria-pressed="false">2020–25</button>
               <button type="button" class="pill-btn" data-range="2023-2025" aria-pressed="false">2023–25</button>
@@ -170,7 +170,7 @@
             <div class="map-legend mono">
               <span class="leg"><span class="dot early"></span>01–14</span>
               <span class="leg"><span class="dot mid"></span>15–20</span>
-              <span class="leg"><span class="dot recent"></span>21–25</span>
+              <span class="leg"><span class="dot recent"></span><span id="legend-recent-label">21–25</span></span>
             </div>
             <button type="button" id="btn-open-timelapse" class="ghost-btn print-hide" title="Compare historical Sentinel-2 imagery inside app">
               Sentinel-2 Compare
@@ -213,8 +213,8 @@
       <div class="panel">
         <div class="panel-head">
           <div>
-            <h2>Annual Tree Cover Loss (2001–2025)</h2>
-            <p class="panel-desc">Hectares per year decoded directly from Hansen v1.13 red/blue raster channels. Selected window highlighted.</p>
+            <h2 id="annual-chart-title">Annual Tree Cover Loss (2001–2025)</h2>
+            <p id="annual-chart-desc" class="panel-desc">Hectares per year decoded directly from Hansen v1.13 red/blue raster channels. Selected window highlighted.</p>
           </div>
         </div>
         <div id="annual-chart"></div>
@@ -257,7 +257,7 @@
               <th scope="col" data-sort="recentHa"><button type="button" class="th-sort-btn" aria-description="Sortable">Recent 5y</button></th>
               <th scope="col" data-sort="elevation"><button type="button" class="th-sort-btn" aria-description="Sortable">Elevation</button></th>
               <th scope="col" data-sort="slopeDeg"><button type="button" class="th-sort-btn" aria-description="Sortable">Slope</button></th>
-              <th scope="col" data-sort="peakYear"><button type="button" class="th-sort-btn" aria-description="Sortable">Peak Year</button></th>
+              <th scope="col" data-sort="peakYear"><button type="button" class="th-sort-btn" aria-description="Sortable">Peak Loss Yr</button></th>
               <th scope="col">Protected Area</th>
               <th scope="col">Coordinates</th>
               <th scope="col" class="print-hide">Actions</th>
@@ -270,7 +270,7 @@
     </main>
 
     <footer class="footer">
-      <span>Forest-Explorer v2.0 · Data: Hansen/UMD GFW v1.13, Sentinel-2 L2A, UNEP-WCMC WDPA, Open-Meteo DEM &amp; Weather, World Bank, NASA EONET, Esri</span>
+      <span id="footer-sources">Forest-Explorer v2.0 · Data: Hansen/UMD GFW v1.13, Sentinel-2 L2A, UNEP-WCMC WDPA, Open-Meteo DEM &amp; Weather, World Bank, NASA EONET, Esri</span>
       <span id="tile-tech-note" class="mono">—</span>
     </footer>
   </div>
@@ -363,7 +363,7 @@
       </div>
     </div>
 
-    <p class="s2-footnote">
+    <p id="s2-footnote" class="s2-footnote">
       Source: Copernicus Sentinel-2 L2A (10m) via Microsoft Planetary Computer STAC (June 2015–2026). Captures are auto-sorted by lowest cloud cover and full tile coverage; switch capture dates above if a local cloud sits over the target.
     </p>
   </dialog>

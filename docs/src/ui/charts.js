@@ -16,10 +16,10 @@ function svgEl(tag, attrs = {}, text = null) {
   return el;
 }
 
-export function renderAnnualLossChart(container, annualLossHa, fromYear, toYear, peakYear) {
+export function renderAnnualLossChart(container, annualLossHa, fromYear, toYear, peakYear, maxYear = 2025) {
   container.innerHTML = "";
   const years = [];
-  for (let y = 2001; y <= 2025; y++) {
+  for (let y = 2001; y <= maxYear; y++) {
     years.push({ year: y, ha: Number(annualLossHa?.[y] || 0) });
   }
 
@@ -46,7 +46,7 @@ export function renderAnnualLossChart(container, annualLossHa, fromYear, toYear,
     preserveAspectRatio: "none",
     class: "fe-chart-svg",
     role: "img",
-    "aria-label": "Annual tree cover loss from 2001 to 2025"
+    "aria-label": `Annual tree cover loss from 2001 to ${maxYear}`
   });
 
   for (let i = 0; i <= ticks; i++) {
@@ -126,7 +126,12 @@ export function renderAnnualLossChart(container, annualLossHa, fromYear, toYear,
   const xAxis = document.createElement("div");
   xAxis.className = "fe-x-axis mono";
   xAxis.setAttribute("aria-hidden", "true");
-  for (const yr of [2001, 2005, 2010, 2015, 2020, 2025]) {
+  const axisYears = [2001];
+  for (let yr = 2005; yr <= maxYear - 2; yr += 5) {
+    axisYears.push(yr);
+  }
+  axisYears.push(maxYear);
+  for (const yr of axisYears) {
     const idx = yr - 2001;
     const span = document.createElement("span");
     span.textContent = String(yr);

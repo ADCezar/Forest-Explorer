@@ -5,7 +5,7 @@
  *   - Hotspot Risk Markers + Satellite Zoom Inspector + Regional Wildfire Markers
  */
 
-import { fetchTileRaster, samplePixelAtLatLon } from "../api/gfwTiles.js";
+import { fetchTileRaster, getGfwDatasetInfo, samplePixelAtLatLon } from "../api/gfwTiles.js";
 import { findProtectedAreasAtPoint } from "../api/protectedAreasApi.js";
 
 function sentinel2Url(lat, lon) {
@@ -113,11 +113,12 @@ export function createForestMap(containerId, { onCompareSentinel = null, onSumal
           const src = decoded.data;
           const dst = out.data;
           const { fromYear, toYear } = overlayState;
+          const maxCode = getGfwDatasetInfo().maxYear - 2000;
 
           for (let i = 0; i < src.length; i += 4) {
             if (src[i + 3] === 0) continue;
             const b = src[i + 2];
-            if (b < 1 || b > 25) continue;
+            if (b < 1 || b > maxCode) continue;
             const year = 2000 + b;
             if (year < fromYear || year > toYear) continue;
 
@@ -283,7 +284,7 @@ export function createForestMap(containerId, { onCompareSentinel = null, onSumal
         `<div><span>Canopy Loss:</span> <strong>${c.lossHa.toFixed(1)} ha</strong></div>` +
         `<div><span>Recent 5y:</span> <strong>${c.recentHa.toFixed(1)} ha</strong></div>` +
         `<div><span>Elevation / Slope:</span> <strong>${terrainLabel}</strong></div>` +
-        `<div><span>Peak Year:</span> <strong>${c.peakYear}</strong></div>` +
+        `<div><span>Peak Loss Yr:</span> <strong>${c.peakYear}</strong></div>` +
         `<div><span>Coordinates:</span> <strong>${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</strong></div>`;
 
       if (c.primaryProtectedArea) {
@@ -425,6 +426,9 @@ export function createForestMap(containerId, { onCompareSentinel = null, onSumal
     const wrap = document.createElement("div");
     wrap.className = "fe-popup";
 
+    const ds = getGfwDatasetInfo();
+    const shortMax = String(ds.maxYear).slice(-2);
+
     const badge = document.createElement("span");
     badge.className = "fe-popup-badge";
     if (hit.lossYear) {
@@ -433,13 +437,13 @@ export function createForestMap(containerId, { onCompareSentinel = null, onSumal
       badge.textContent = `30m Pixel Loss · ${hit.lossYear}`;
     } else {
       badge.style.color = "#34D399";
-      badge.textContent = "No Canopy Loss (2001–2025)";
+      badge.textContent = `No Canopy Loss (2001–${ds.maxYear})`;
     }
 
     const metrics = document.createElement("div");
     metrics.className = "fe-popup-metrics";
     metrics.innerHTML =
-      `<div><span>Loss Year:</span> <strong>${hit.lossYear ? hit.lossYear : "Intact (01–25)"}</strong></div>` +
+      `<div><span>Loss Year:</span> <strong>${hit.lossYear ? hit.lossYear : `Intact (01–${shortMax})`}</strong></div>` +
       `<div><span>Pixel Density:</span> <strong>${hit.lossYear ? `${hit.intensity}%` : "0%"}</strong></div>` +
       `<div><span>Dataset:</span> <strong>Hansen ${hit.version} · z${hit.zoom}</strong></div>` +
       `<div><span>Coordinates:</span> <strong>${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}</strong></div>`;
@@ -457,7 +461,7 @@ export function createForestMap(containerId, { onCompareSentinel = null, onSumal
     note.className = "fe-popup-note";
     note.textContent = hit.lossYear
       ? "Note: Esri World Imagery can trail recent Landsat cuts by 2–5 yrs. Cross-check current canopy in Sentinel-2 L2A."
-      : "No Hansen v1.13 tree cover loss event encoded at this 30m pixel between 2001 and 2025.";
+      : `No Hansen ${ds.version} tree cover loss event encoded at this 30m pixel between 2001 and ${ds.maxYear}.`;
 
     const actions = document.createElement("div");
     actions.className = "fe-popup-actions";

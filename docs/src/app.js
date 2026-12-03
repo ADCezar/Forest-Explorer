@@ -2,7 +2,7 @@
  * Forest-Explorer v2.0 Application Controller
  */
 
-import { analyzeBboxFromTiles, normalizeBbox } from "./api/gfwTiles.js";
+import { analyzeBboxFromTiles, detectLatestGfwDataset, normalizeBbox } from "./api/gfwTiles.js";
 import { enrichClustersWithTerrain } from "./api/elevationApi.js";
 import { fetchProtectedAreas, tagClustersWithProtectedAreas } from "./api/protectedAreasApi.js";
 import {
@@ -39,6 +39,8 @@ let appState = {
   regionName: CARPATHIAN_SECTORS.maramures.region,
   fromYear: 2001,
   toYear: 2025,
+  maxYear: 2025,
+  gfwVersion: "v1.13",
   overlayVisible: true,
   paVisible: true,
   sortKey: "riskScore",
@@ -137,7 +139,7 @@ function populateSelectors() {
   const toSel = document.getElementById("select-to-year");
   fromSel.innerHTML = "";
   toSel.innerHTML = "";
-  for (let y = 2001; y <= 2025; y++) {
+  for (let y = 2001; y <= appState.maxYear; y++) {
     const o1 = document.createElement("option");
     o1.value = String(y);
     o1.textContent = String(y);
@@ -150,6 +152,45 @@ function populateSelectors() {
   }
   fromSel.value = String(appState.fromYear);
   toSel.value = String(appState.toYear);
+}
+
+function syncDatasetUi({ version, maxYear }) {
+  const shortMax = String(maxYear).slice(-2);
+  const sub = document.getElementById("header-subtitle");
+  if (sub) {
+    sub.textContent = `Hansen UMD ${version} (2001–${maxYear}) 30m satellite loss · Open-Meteo DEM slope · Romanian Carpathians`;
+  }
+  const winLbl = document.getElementById("loss-window-label");
+  if (winLbl) winLbl.textContent = `Loss Window (Hansen ${version})`;
+
+  const recLbl = document.getElementById("legend-recent-label");
+  if (recLbl) recLbl.textContent = `21–${shortMax}`;
+
+  const chartTitle = document.getElementById("annual-chart-title");
+  if (chartTitle) chartTitle.textContent = `Annual Tree Cover Loss (2001–${maxYear})`;
+
+  const chartDesc = document.getElementById("annual-chart-desc");
+  if (chartDesc) {
+    chartDesc.textContent = `Hectares per year decoded directly from Hansen ${version} red/blue raster channels. Selected window highlighted.`;
+  }
+
+  const footerSrc = document.getElementById("footer-sources");
+  if (footerSrc) {
+    footerSrc.textContent = `Forest-Explorer v2.0 · Data: Hansen/UMD GFW ${version}, Sentinel-2 L2A, UNEP-WCMC WDPA, Open-Meteo DEM & Weather, World Bank, NASA EONET, Esri`;
+  }
+
+  const presetBtns = document.querySelectorAll("#year-presets-group .pill-btn[data-range]");
+  const defs = [
+    { range: `2001-${maxYear}`, label: `All (01–${shortMax})` },
+    { range: `${maxYear - 5}-${maxYear}`, label: `${maxYear - 5}–${shortMax}` },
+    { range: `${maxYear - 2}-${maxYear}`, label: `${maxYear - 2}–${shortMax}` }
+  ];
+  presetBtns.forEach((btn, idx) => {
+    if (defs[idx]) {
+      btn.dataset.range = defs[idx].range;
+      btn.textContent = defs[idx].label;
+    }
+  });
 }
 
 function syncYearControls() {
@@ -377,7 +418,7 @@ async function loadContextualCards() {
 async function runAnalysis({ refitMap = true } = {}) {
   const reqId = ++activeAnalysisId;
   setLiveStatus("Analyzing satellite tiles...", "loading");
-  setLoader(true, "Fetching live Hansen UMD v1.13 tiles...");
+  setLoader(true, `Fetching live Hansen UMD ${appState.gfwVersion} tiles...`);
 
   document.getElementById("map-title").textContent = `Geospatial Monitor — ${appState.sectorName}`;
   document.getElementById("sector-region-tag").textContent = appState.regionName;
@@ -443,7 +484,8 @@ async function runAnalysis({ refitMap = true } = {}) {
       analysis.annualLossHa,
       appState.fromYear,
       appState.toYear,
-      summary.peakYear
+      summary.peakYear,
+      appState.maxYear
     );
     renderElevationDonut(document.getElementById("elevation-chart"), summary);
     renderHotspotsTable();
@@ -689,17 +731,23 @@ function hydrateFromUrl() {
     }
   }
 
-  if (Number.isInteger(fromY) && fromY >= 2001 && fromY <= 2025) appState.fromYear = fromY;
-  if (Number.isInteger(toY) && toY >= appState.fromYear && toY <= 2025) appState.toYear = toY;
+  if (Number.isInteger(fromY) && fromY >= 2001 && fromY <= appState.maxYear) appState.fromYear = fromY;
+  if (Number.isInteger(toY) && toY >= appState.fromYear && toY <= appState.maxYear) appState.toYear = toY;
 }
 
-function boot() {
+async function boot() {
   let savedTheme = "dark";
   try {
     const t = window.localStorage.getItem(THEME_KEY);
     if (t === "light" || t === "dark") savedTheme = t;
   } catch {}
   setTheme(savedTheme);
+
+  const gfw = await detectLatestGfwDataset();
+  appState.gfwVersion = gfw.version;
+  appState.maxYear = gfw.maxYear;
+  appState.toYear = gfw.maxYear;
+  syncDatasetUi(gfw);
 
   hydrateFromUrl();
   populateSelectors();

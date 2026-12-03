@@ -120,6 +120,11 @@ export function createSentinelComparator(dialogEl) {
   populateYearAndPeriod(sides.A.yearSel, sides.A.periodSel);
   populateYearAndPeriod(sides.B.yearSel, sides.B.periodSel);
 
+  const footnoteEl = document.getElementById("s2-footnote");
+  if (footnoteEl) {
+    footnoteEl.textContent = `Source: Copernicus Sentinel-2 L2A (10m) via Microsoft Planetary Computer STAC (June 2015–${SENTINEL_MAX_YEAR}). Captures are auto-sorted by lowest cloud cover and full tile coverage; switch capture dates above if a local cloud sits over the target.`;
+  }
+
   const state = {
     lat: 47.65,
     lon: 24.75,
@@ -340,7 +345,9 @@ export function createSentinelComparator(dialogEl) {
     state.lon = Number(lon) || 24.75;
 
     const beforeYear =
-      peakYear && peakYear >= 2016 && peakYear <= 2025 ? Math.max(SENTINEL_MIN_YEAR, peakYear - 1) : 2016;
+      peakYear && peakYear >= 2016 && peakYear <= SENTINEL_MAX_YEAR
+        ? Math.max(SENTINEL_MIN_YEAR, peakYear - 1)
+        : 2016;
     const afterYear = SENTINEL_MAX_YEAR;
 
     elTitle.textContent = `Sentinel-2 Time-Lapse — ${title}`;

@@ -8,14 +8,58 @@
  *   Alpha channel (A) : > 0 on valid land/loss pixels
  */
 
-const GFW_VERSIONS = ["v1.13", "v1.12"];
+const GFW_METADATA_URL = "https://data-api.globalforestwatch.org/dataset/umd_tree_cover_loss/latest";
 const GFW_TILE_URL = "https://tiles.globalforestwatch.org/umd_tree_cover_loss";
 const EARTH_CIRCUMFERENCE_M = 40075016.686;
 const MIN_YEAR = 2001;
-const MAX_YEAR = 2025;
 const MAX_CACHED_TILES = 96;
 const MAX_ANALYSIS_TILES = 24;
 const TILE_FETCH_CONCURRENCY = 8;
+
+let activeVersion = "v1.13";
+let activeMaxYear = 2025;
+let gfwVersions = ["v1.13", "v1.12"];
+
+export function parseHansenVersionToMaxYear(versionStr) {
+  const m = String(versionStr || "").trim().match(/^v1\.(\d+)/i);
+  if (!m) return 2025;
+  const candidate = 2012 + Number(m[1]);
+  return candidate >= 2020 && candidate <= 2099 ? candidate : 2025;
+}
+
+export function getGfwDatasetInfo() {
+  return {
+    version: activeVersion,
+    minYear: MIN_YEAR,
+    maxYear: activeMaxYear
+  };
+}
+
+export async function detectLatestGfwDataset() {
+  try {
+    const resp = await fetch(GFW_METADATA_URL, {
+      mode: "cors",
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!resp.ok) return getGfwDatasetInfo();
+    const payload = await resp.json();
+    const ver = String(payload?.data?.version || "").trim();
+    const m = ver.match(/^v1\.(\d+)/i);
+    if (!m) return getGfwDatasetInfo();
+
+    const minor = Number(m[1]);
+    const parsedMax = parseHansenVersionToMaxYear(ver);
+    const prevVer = minor > 1 ? `v1.${minor - 1}` : null;
+    const candidates = [ver, prevVer, "v1.13", "v1.12"].filter(Boolean);
+
+    activeVersion = ver;
+    activeMaxYear = parsedMax;
+    gfwVersions = Array.from(new Set(candidates));
+  } catch {
+    // Keep safe defaults if GFW metadata endpoint is unreachable
+  }
+  return getGfwDatasetInfo();
+}
 
 const tileCache = new Map();
 const inflightTiles = new Map();
@@ -114,7 +158,7 @@ export async function fetchTileRaster(z, x, y) {
   if (inflightTiles.has(key)) return inflightTiles.get(key);
 
   const task = (async () => {
-    for (const ver of GFW_VERSIONS) {
+    for (const ver of gfwVersions) {
       const urls = [
         `${GFW_TILE_URL}/${ver}/dynamic/${z}/${x}/${y}.png?implementation=tcd_30`,
         `${GFW_TILE_URL}/${ver}/tcd_30/${z}/${x}/${y}.png`
@@ -162,7 +206,7 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = MAX_YEAR, onProgress = null) {
+export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = activeMaxYear, onProgress = null) {
   const validBbox = normalizeBbox(bbox);
   if (!validBbox) {
     throw new Error("Invalid map bounding box coordinates.");
@@ -197,7 +241,7 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
   }
 
   const annualLossHa = {};
-  for (let yr = MIN_YEAR; yr <= MAX_YEAR; yr++) annualLossHa[yr] = 0;
+  for (let yr = MIN_YEAR; yr <= activeMaxYear; yr++) annualLossHa[yr] = 0;
 
   const GRID_ROWS = 18;
   const GRID_COLS = 24;
@@ -206,15 +250,16 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
   const cells = new Array(GRID_ROWS * GRID_COLS).fill(null);
 
   const recentCutoff = Math.max(fromYear, toYear - 4);
+  const maxYearCode = activeMaxYear - 2000;
   let totalFilteredHa = 0;
   let totalAllYearsHa = 0;
   let recentFilteredHa = 0;
   let filteredPixelCount = 0;
-  let activeVersion = "v1.13";
+  let resolvedVersion = activeVersion;
 
   for (const tile of tiles) {
     if (!tile || tile.empty || !tile.data) continue;
-    if (tile.version && tile.version !== "none") activeVersion = tile.version;
+    if (tile.version && tile.version !== "none") resolvedVersion = tile.version;
 
     const { width, height, data, x: tx, y: ty, z: tz } = tile;
     const nwCoord = tileToLatLon(tx, ty, tz);
@@ -249,7 +294,7 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
         if (alpha === 0) continue;
 
         const yearCode = data[off + 2];
-        if (yearCode < 1 || yearCode > 25) continue;
+        if (yearCode < 1 || yearCode > maxYearCode) continue;
 
         const year = 2000 + yearCode;
         const intensity = data[off] > 0 ? data[off] / 255 : 0.5;
@@ -320,7 +365,7 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
     .map((c, i) => ({ ...c, rank: i + 1 }));
 
   return {
-    version: activeVersion,
+    version: resolvedVersion,
     zoom: z,
     tileCount: coords.length,
     failedTileCount,
@@ -353,7 +398,7 @@ export async function samplePixelAtLatLon(lat, lon, z = 12) {
     return {
       lossYear: null,
       intensity: 0,
-      version: decoded?.version || "v1.13",
+      version: decoded?.version || activeVersion,
       failed: Boolean(decoded?.failed),
       lat,
       lon: normLon,
@@ -367,8 +412,9 @@ export async function samplePixelAtLatLon(lat, lon, z = 12) {
   const a = decoded.data[idx + 3];
   const b = decoded.data[idx + 2];
   const r = decoded.data[idx];
+  const maxYearCode = activeMaxYear - 2000;
 
-  if (a > 0 && b >= 1 && b <= 25) {
+  if (a > 0 && b >= 1 && b <= maxYearCode) {
     return {
       lossYear: 2000 + b,
       intensity: Math.round((r / 255) * 100),

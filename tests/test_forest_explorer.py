@@ -67,6 +67,18 @@ class ForestExplorerTests(unittest.TestCase):
         self.assertGreaterEqual(recent_score, 70)
         self.assertEqual(recent_band, "Critical")
 
+    def test_hansen_version_to_max_year_mapping(self):
+        def parse_max_year(ver: str) -> int:
+            m = re.match(r"^v1\.(\d+)", ver.strip(), re.IGNORECASE)
+            if not m:
+                return 2025
+            cand = 2012 + int(m.group(1))
+            return cand if 2020 <= cand <= 2099 else 2025
+
+        self.assertEqual(parse_max_year("v1.13"), 2025)
+        self.assertEqual(parse_max_year("v1.14"), 2026)
+        self.assertEqual(parse_max_year("v1.15"), 2027)
+
     def test_required_modules_and_workflow_present(self):
         required = [
             DOCS_DIR / "index.html",
@@ -93,15 +105,19 @@ class ForestExplorerTests(unittest.TestCase):
         pa_js = (DOCS_DIR / "src" / "api" / "protectedAreasApi.js").read_text(encoding="utf-8")
         html = (DOCS_DIR / "index.html").read_text(encoding="utf-8")
         self.assertIn("samplePixelAtLatLon", gfw_js)
+        self.assertIn("detectLatestGfwDataset", gfw_js)
+        self.assertIn("data-api.globalforestwatch.org/dataset/umd_tree_cover_loss/latest", gfw_js)
         self.assertIn("normalizeLon", gfw_js)
         self.assertIn("normalizeBbox", gfw_js)
         self.assertIn("MAX_CACHED_TILES", gfw_js)
         self.assertIn("dataspace.copernicus.eu/browser/", map_js)
         self.assertIn("fe-loss-tile", map_js)
         self.assertIn("planetarycomputer.microsoft.com/api/stac/v1/search", s2_js)
+        self.assertIn("getUTCFullYear", s2_js)
         self.assertIn("data-gis.unep-wcmc.org", pa_js)
         self.assertIn("range-loss-opacity", html)
         self.assertIn("toggle-pa-layer", html)
+        self.assertIn("Peak Loss Yr", html)
         self.assertIn("sentinel-dialog", html)
         self.assertIn('integrity="sha256-', html)
         self.assertIn("<main", html)

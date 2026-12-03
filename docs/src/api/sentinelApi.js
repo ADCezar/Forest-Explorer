@@ -7,7 +7,7 @@ const PC_STAC_SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/sear
 const PC_DATA_BBOX = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox";
 
 export const SENTINEL_MIN_YEAR = 2015;
-export const SENTINEL_MAX_YEAR = 2026;
+export const SENTINEL_MAX_YEAR = Math.max(2026, new Date().getUTCFullYear());
 
 export const SENTINEL_PERIODS = [
   { value: "summer", label: "Summer (Jun–Aug)" },
