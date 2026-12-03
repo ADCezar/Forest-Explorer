@@ -6,6 +6,7 @@
  */
 
 import { fetchTileRaster, samplePixelAtLatLon } from "../api/gfwTiles.js";
+import { findProtectedAreasAtPoint } from "../api/protectedAreasApi.js";
 
 function sentinel2Url(lat, lon) {
   return `https://dataspace.copernicus.eu/browser/?zoom=15&lat=${lat.toFixed(5)}&lng=${lon.toFixed(5)}&datasetId=S2_L2A_CDAS&layerId=1_TRUE_COLOR&cloudCoverage=25`;
@@ -55,7 +56,7 @@ const RISK_COLORS = {
   Low: "#10B981"
 };
 
-export function createForestMap(containerId, { onCompareSentinel = null } = {}) {
+export function createForestMap(containerId, { onCompareSentinel = null, onSumalClick = null } = {}) {
   const L = window.L;
   if (!L) throw new Error("Leaflet library failed to load.");
 
@@ -154,9 +155,44 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
     zIndex: 250
   }).addTo(map);
 
+  const protectedLayer = L.layerGroup().addTo(map);
   const bboxLayer = L.layerGroup().addTo(map);
   const hotspotLayer = L.layerGroup().addTo(map);
   const wildfireLayer = L.layerGroup().addTo(map);
+
+  let currentPaFeatures = [];
+  let paVisible = true;
+
+  function drawProtectedAreas() {
+    protectedLayer.clearLayers();
+    if (!paVisible || !currentPaFeatures.length) return;
+    for (const feat of currentPaFeatures) {
+      const tier = feat?.properties?.tier || 3;
+      const isStrict = tier <= 2;
+      L.geoJSON(feat, {
+        interactive: false,
+        style: {
+          color: isStrict ? "#10B981" : "#38BDF8",
+          weight: isStrict ? 1.5 : 1,
+          dashArray: isStrict ? "4 3" : "3 4",
+          opacity: isStrict ? 0.8 : 0.6,
+          fillColor: isStrict ? "#10B981" : "#38BDF8",
+          fillOpacity: isStrict ? 0.09 : 0.05
+        }
+      }).addTo(protectedLayer);
+    }
+  }
+
+  function renderProtectedAreas(features, visible = paVisible) {
+    currentPaFeatures = Array.isArray(features) ? features : [];
+    paVisible = Boolean(visible);
+    drawProtectedAreas();
+  }
+
+  function setProtectedAreasVisible(visible) {
+    paVisible = Boolean(visible);
+    drawProtectedAreas();
+  }
 
   function setBasemap(key) {
     if (!BASEMAPS[key] || key === currentBasemapKey) return;
@@ -250,6 +286,17 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
         `<div><span>Peak Year:</span> <strong>${c.peakYear}</strong></div>` +
         `<div><span>Coordinates:</span> <strong>${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</strong></div>`;
 
+      if (c.primaryProtectedArea) {
+        const paRow = document.createElement("div");
+        const paLbl = document.createElement("span");
+        paLbl.textContent = "Protected Area:";
+        const paStrong = document.createElement("strong");
+        const extra = c.protectedAreas && c.protectedAreas.length > 1 ? ` (+${c.protectedAreas.length - 1})` : "";
+        paStrong.textContent = `${c.primaryProtectedArea.name}${extra}`;
+        paRow.append(paLbl, paStrong);
+        metrics.appendChild(paRow);
+      }
+
       const actions = document.createElement("div");
       actions.className = "fe-popup-actions";
 
@@ -289,7 +336,11 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
       sumalLink.href = "https://inspectorulpadurii.ro/";
       sumalLink.target = "_blank";
       sumalLink.rel = "noopener noreferrer";
+      sumalLink.title = "Copy coordinates and open Inspectorul Pădurii (SUMAL 2.0)";
       sumalLink.textContent = "SUMAL 2.0";
+      sumalLink.addEventListener("click", () => {
+        if (onSumalClick) onSumalClick(c.lat, c.lon);
+      });
 
       const gmapsLink = document.createElement("a");
       gmapsLink.className = "fe-popup-btn";
@@ -298,9 +349,43 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
       gmapsLink.rel = "noopener noreferrer";
       gmapsLink.textContent = "Maps";
 
+      let wdpaLink = null;
+      if (c.primaryProtectedArea?.siteId) {
+        wdpaLink = document.createElement("a");
+        wdpaLink.className = "fe-popup-btn";
+        wdpaLink.href = `https://www.protectedplanet.net/${encodeURIComponent(String(c.primaryProtectedArea.siteId))}`;
+        wdpaLink.target = "_blank";
+        wdpaLink.rel = "noopener noreferrer";
+        wdpaLink.title = "View Protected Planet (WDPA) designation details";
+        wdpaLink.textContent = "WDPA";
+      }
+
+      function syncPopupActions() {
+        const onSat = currentBasemapKey === "satellite";
+        const zoomedIn = map.getZoom() >= 14;
+        if (!onSat) {
+          satBtn.hidden = false;
+          satBtn.textContent = "Inspect Satellite";
+          satBtn.classList.add("primary");
+          cmpBtn.classList.remove("primary");
+        } else if (!zoomedIn) {
+          satBtn.hidden = false;
+          satBtn.textContent = "Zoom In (z14)";
+          satBtn.classList.add("primary");
+          cmpBtn.classList.remove("primary");
+        } else {
+          satBtn.hidden = true;
+          satBtn.classList.remove("primary");
+          cmpBtn.classList.add("primary");
+        }
+      }
+      syncPopupActions();
+
       actions.append(satBtn, cmpBtn, s2Link, sumalLink, gmapsLink);
+      if (wdpaLink) actions.appendChild(wdpaLink);
       popupEl.append(badge, metrics, actions);
       marker.bindPopup(popupEl, { maxWidth: 270 });
+      marker.on("popupopen", syncPopupActions);
       marker.on("click", (ev) => {
         lastMarkerClickMs = performance.now();
         if (ev.originalEvent) L.DomEvent.stopPropagation(ev);
@@ -359,6 +444,15 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
       `<div><span>Dataset:</span> <strong>Hansen ${hit.version} · z${hit.zoom}</strong></div>` +
       `<div><span>Coordinates:</span> <strong>${hit.lat.toFixed(5)}, ${hit.lon.toFixed(5)}</strong></div>`;
 
+    const paMatches = findProtectedAreasAtPoint(hit.lat, hit.lon, currentPaFeatures);
+    const paRow = document.createElement("div");
+    const paLbl = document.createElement("span");
+    paLbl.textContent = "Protected Area:";
+    const paStrong = document.createElement("strong");
+    paStrong.textContent = paMatches.length ? paMatches[0].name : "Outside WDPA";
+    paRow.append(paLbl, paStrong);
+    metrics.appendChild(paRow);
+
     const note = document.createElement("div");
     note.className = "fe-popup-note";
     note.textContent = hit.lossYear
@@ -395,7 +489,11 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
     sumalA.href = "https://inspectorulpadurii.ro/";
     sumalA.target = "_blank";
     sumalA.rel = "noopener noreferrer";
+    sumalA.title = "Copy coordinates and open Inspectorul Pădurii (SUMAL 2.0)";
     sumalA.textContent = "SUMAL 2.0";
+    sumalA.addEventListener("click", () => {
+      if (onSumalClick) onSumalClick(hit.lat, hit.lon);
+    });
 
     actions.append(cmpBtn, s2A, sumalA);
     wrap.append(badge, metrics, note, actions);
@@ -442,6 +540,8 @@ export function createForestMap(containerId, { onCompareSentinel = null } = {}) 
     fitBbox,
     getCurrentBbox,
     renderSectorData,
+    renderProtectedAreas,
+    setProtectedAreasVisible,
     renderWildfires,
     inspectHotspot,
     getBasemapKey: () => currentBasemapKey

@@ -52,19 +52,19 @@ export function computeErosionRisk(cluster) {
   const lossHa = Math.max(0, Number(cluster.lossHa) || 0);
   const recentHa = Math.max(0, Number(cluster.recentHa) || 0);
 
-  // Altitude (0-35 pts): ramps linearly from 600 m to 1,300 m+
-  const altPts = clamp((elev - 600) / 700, 0, 1) * 35;
+  // Canopy loss scale (0-50 pts): logarithmic saturation up to 120 ha/cluster
+  const areaPts = Math.min(50, (Math.log1p(lossHa) / Math.log1p(120)) * 50);
 
-  // Slope (0-25 pts): ramps linearly from 5 deg to 25 deg+
-  const slopePts = clamp((slope - 5) / 20, 0, 1) * 25;
+  // Recency weighting (0-20 pts): proportion of cluster loss within recent 5 years
+  const recencyPts = lossHa > 0.01 ? clamp(recentHa / lossHa, 0, 1) * 20 : 0;
 
-  // Canopy loss scale (0-25 pts): logarithmic saturation up to 180 ha/cluster
-  const areaPts = Math.min(25, (Math.log1p(lossHa) / Math.log1p(180)) * 25);
+  // Altitude terrain amplifier (0-15 pts): ramps linearly from 600 m to 1,300 m+
+  const altPts = clamp((elev - 600) / 700, 0, 1) * 15;
 
-  // Recency weighting (0-15 pts): proportion of cluster loss within recent 5 years
-  const recencyPts = lossHa > 0.01 ? clamp(recentHa / lossHa, 0, 1) * 15 : 0;
+  // Slope terrain amplifier (0-15 pts): ramps linearly from 5 deg to 25 deg+
+  const slopePts = clamp((slope - 5) / 20, 0, 1) * 15;
 
-  const score = Math.round(clamp(altPts + slopePts + areaPts + recencyPts, 0, 100));
+  const score = Math.round(clamp(areaPts + recencyPts + altPts + slopePts, 0, 100));
 
   let band = "Low";
   let tone = "sage";
@@ -135,6 +135,16 @@ export function summarizeSector(analysis, enrichedClusters, sectorName, fromYear
   const totalCount = enrichedClusters.length || 1;
   const montaneSharePct = terrainAvailable ? Math.round(((alpineCount + montaneCount) / totalCount) * 100) : 0;
 
+  let protectedHotspotCount = 0;
+  const paNameSet = new Set();
+  for (const c of enrichedClusters) {
+    if (c.primaryProtectedArea) {
+      protectedHotspotCount++;
+      paNameSet.add(c.primaryProtectedArea.name);
+    }
+  }
+  const topProtectedNames = Array.from(paNameSet).slice(0, 2);
+
   let brief = "";
   if (enrichedClusters.length === 0) {
     brief = `Scanned ${sectorName} across ${fromYear}-${toYear} (${analysis.totalFilteredHa.toFixed(1)} ha total). No clustered hotspots exceeded the 0.35 ha aggregation threshold.`;
@@ -142,6 +152,10 @@ export function summarizeSector(analysis, enrichedClusters, sectorName, fromYear
     const terrainSentence = terrainAvailable
       ? `${alpineCount + montaneCount} of ${enrichedClusters.length} primary clusters (${montaneSharePct}%, ${alpineHa.toFixed(0)} ha) sit above 800 m elevation. `
       : `Open-Meteo DEM elevation feed was unavailable; altitude and slope terms were excluded from cluster scoring. `;
+    const paSentence =
+      protectedHotspotCount > 0
+        ? `${protectedHotspotCount} of ${enrichedClusters.length} clusters overlap protected areas (${topProtectedNames.join(", ")}). `
+        : "";
     const topMeta =
       topHotspot && topHotspot.terrainAvailable !== false && Number.isFinite(topHotspot.elevation)
         ? `${topHotspot.elevation} m / ${topHotspot.slopeDeg}° slope`
@@ -150,6 +164,7 @@ export function summarizeSector(analysis, enrichedClusters, sectorName, fromYear
       `Analyzed ${sectorName} (${fromYear}-${toYear}) using Hansen UMD ${analysis.version} 30m satellite tiles at zoom ${analysis.zoom}. ` +
       `Detected ${analysis.totalFilteredHa.toFixed(0)} ha cumulative tree cover loss, peaking in ${peakYear} (${peakHa.toFixed(1)} ha). ` +
       terrainSentence +
+      paSentence +
       (topHotspot
         ? `Highest vulnerability cluster: Rank #1 at ${topMeta} (${topHotspot.lossHa.toFixed(1)} ha, Risk Score ${topHotspot.riskScore}/100, peak ${topHotspot.peakYear}).`
         : "");
@@ -163,6 +178,7 @@ export function summarizeSector(analysis, enrichedClusters, sectorName, fromYear
     highRiskHotspots,
     montaneSharePct,
     alpineHa,
+    protectedHotspotCount,
     peakYear,
     peakHa: Math.max(0, peakHa),
     topHotspot,
@@ -186,6 +202,8 @@ export function clustersToCsv(clusters, sectorName) {
     "peak_year",
     "latest_year",
     "active_years",
+    "protected_area",
+    "iucn_category",
     "sumal_portal"
   ];
   const lines = [header.join(",")];
@@ -208,6 +226,8 @@ export function clustersToCsv(clusters, sectorName) {
         c.peakYear,
         c.latestYear,
         c.activeYears,
+        esc(c.primaryProtectedArea?.name || ""),
+        esc(c.primaryProtectedArea?.iucnCat || ""),
         esc(`https://inspectorulpadurii.ro/`)
       ].join(",")
     );
@@ -223,7 +243,7 @@ export function clustersToGeoJson(clusters, sectorName, fromYear, toYear) {
         generator: "Forest-Explorer v2.0",
         sector: sectorName,
         period: `${fromYear}-${toYear}`,
-        source: "Hansen/UMD Global Forest Change via Global Forest Watch + Open-Meteo DEM"
+        source: "Hansen/UMD Global Forest Change via Global Forest Watch + Open-Meteo DEM + UNEP-WCMC WDPA"
       },
       features: clusters.map((c) => ({
         type: "Feature",
@@ -242,7 +262,9 @@ export function clustersToGeoJson(clusters, sectorName, fromYear, toYear) {
           risk_score: c.riskScore,
           risk_band: c.riskBand,
           peak_year: c.peakYear,
-          latest_year: c.latestYear
+          latest_year: c.latestYear,
+          protected_area: c.primaryProtectedArea?.name || null,
+          iucn_category: c.primaryProtectedArea?.iucnCat || null
         }
       }))
     },

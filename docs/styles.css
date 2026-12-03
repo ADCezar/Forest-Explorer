@@ -276,8 +276,8 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
+  justify-content: flex-start;
+  gap: 14px 20px;
   padding: 13px 16px;
 }
 
@@ -297,9 +297,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 14px;
+  gap: 14px 20px;
   flex: 1 1 auto;
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 
 .mobile-only-btn {
@@ -947,6 +947,45 @@ html[data-theme="light"] .risk-pill.coral { color: #B91C1C; }
 html[data-theme="light"] .risk-pill.amber { color: #92400E; }
 html[data-theme="light"] .risk-pill.blue { color: #1D4ED8; }
 html[data-theme="light"] .risk-pill.sage { color: #047857; }
+
+.pa-pill {
+  display: inline-block;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pa-pill.tier-1,
+.pa-pill.tier-2 {
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.pa-pill.tier-3 {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+html[data-theme="light"] .pa-pill.tier-1,
+html[data-theme="light"] .pa-pill.tier-2 {
+  color: #047857;
+}
+
+html[data-theme="light"] .pa-pill.tier-3 {
+  color: #1D4ED8;
+}
+
+.top-pa-pill {
+  max-width: 100%;
+  margin-top: 2px;
+  align-self: flex-start;
+}
 
 .tbl-btn {
   display: inline-flex;

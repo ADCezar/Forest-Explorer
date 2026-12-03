@@ -114,6 +114,10 @@
               <input type="checkbox" id="toggle-loss-layer" checked />
               <span>30m Loss Layer</span>
             </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-pa-layer" checked />
+              <span>Protected Areas</span>
+            </label>
             <label class="opacity-chip" for="range-loss-opacity" title="Adjust 30m Hansen canopy loss overlay opacity">
               <span>Opacity</span>
               <input type="range" id="range-loss-opacity" min="0" max="100" step="5" value="85" />
@@ -199,7 +203,7 @@
         <div class="divider"></div>
 
         <div class="ethical-note">
-          <strong>Methodology &amp; Verification Note:</strong> Satellite canopy cover loss tracks tree height removal across all causes (authorized harvesting, windthrow, fire, and potential illegal logging). Cross-reference target coordinates against <a href="https://inspectorulpadurii.ro/" target="_blank" rel="noopener noreferrer">inspectorulpadurii.ro</a> (SUMAL 2.0) for active transport permit status.
+          <strong>Methodology &amp; Verification Note:</strong> Satellite canopy cover loss tracks tree height removal across all causes (authorized harvesting, windthrow, fire, and potential illegal logging). SUMAL 2.0 has no open API; clicking <strong>SUMAL</strong> copies the target coordinates so you can paste them into <a href="https://inspectorulpadurii.ro/" target="_blank" rel="noopener noreferrer">inspectorulpadurii.ro</a> and check the <strong>APV</strong> (harvest permits) or <strong>96h transport</strong> layers.
         </div>
       </aside>
     </section>
@@ -232,7 +236,7 @@
       <div class="panel-head table-head">
         <div>
           <h2 id="hotspots-heading">Detected Deforestation Hotspots (<span id="hotspot-count" class="mono">0</span>)</h2>
-          <p class="panel-desc">Ranked by composite Terrain Erosion Risk Score (Altitude + Slope + Area + Recency). Click any header to sort, or click Inspect to zoom on Satellite.</p>
+          <p class="panel-desc">Ranked by composite Deforestation Severity &amp; Erosion Score (Loss Scale 50% + Recency 20% + Altitude 15% + Slope 15%). Click any header to sort, or click Inspect to zoom on Satellite.</p>
         </div>
         <div class="export-btns print-hide">
           <button type="button" id="btn-export-csv" class="ghost-btn">Export CSV</button>
@@ -254,6 +258,7 @@
               <th scope="col" data-sort="elevation"><button type="button" class="th-sort-btn" aria-description="Sortable">Elevation</button></th>
               <th scope="col" data-sort="slopeDeg"><button type="button" class="th-sort-btn" aria-description="Sortable">Slope</button></th>
               <th scope="col" data-sort="peakYear"><button type="button" class="th-sort-btn" aria-description="Sortable">Peak Year</button></th>
+              <th scope="col">Protected Area</th>
               <th scope="col">Coordinates</th>
               <th scope="col" class="print-hide">Actions</th>
             </tr>
@@ -265,7 +270,7 @@
     </main>
 
     <footer class="footer">
-      <span>Forest-Explorer v2.0 · Data: Hansen/UMD GFW v1.13, Open-Meteo DEM &amp; Weather, World Bank, NASA EONET, Esri Imagery</span>
+      <span>Forest-Explorer v2.0 · Data: Hansen/UMD GFW v1.13, Sentinel-2 L2A, UNEP-WCMC WDPA, Open-Meteo DEM &amp; Weather, World Bank, NASA EONET, Esri</span>
       <span id="tile-tech-note" class="mono">—</span>
     </footer>
   </div>

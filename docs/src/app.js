@@ -4,6 +4,7 @@
 
 import { analyzeBboxFromTiles, normalizeBbox } from "./api/gfwTiles.js";
 import { enrichClustersWithTerrain } from "./api/elevationApi.js";
+import { fetchProtectedAreas, tagClustersWithProtectedAreas } from "./api/protectedAreasApi.js";
 import {
   fetchRegionalWildfires,
   fetchRomaniaForestMacro,
@@ -39,6 +40,7 @@ let appState = {
   fromYear: 2001,
   toYear: 2025,
   overlayVisible: true,
+  paVisible: true,
   sortKey: "riskScore",
   sortDir: "desc",
   analysis: null,
@@ -52,6 +54,14 @@ function showToast(msg) {
   el.classList.remove("hidden");
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
+}
+
+function copyCoordsForSumal(lat, lon) {
+  const coords = `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(coords).catch(() => {});
+  }
+  showToast(`Copied ${coords} — paste in Inspectorul Pădurii & enable APV layer`);
 }
 
 function syncBasemapControl(activeKey) {
@@ -161,7 +171,7 @@ function renderHotspotsTable() {
   if (!appState.hotspots.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 9;
+    td.colSpan = 10;
     td.textContent = "No significant deforestation clusters found for the active filter.";
     tr.appendChild(td);
     tbody.appendChild(tr);
@@ -207,6 +217,19 @@ function renderHotspotsTable() {
     tdYear.className = "mono";
     tdYear.textContent = String(c.peakYear);
 
+    const tdPa = document.createElement("td");
+    if (c.primaryProtectedArea) {
+      const paPill = document.createElement("span");
+      paPill.className = `pa-pill tier-${c.primaryProtectedArea.tier}`;
+      paPill.textContent = c.primaryProtectedArea.name;
+      paPill.title = (c.protectedAreas || [])
+        .map((p) => `${p.name} (${p.designation}${p.iucnCat && p.iucnCat !== "Not Reported" && p.iucnCat !== "Not Assigned" ? ` · IUCN ${p.iucnCat}` : ""})`)
+        .join("\n");
+      tdPa.appendChild(paPill);
+    } else {
+      tdPa.textContent = "—";
+    }
+
     const tdCoords = document.createElement("td");
     tdCoords.className = "mono";
     tdCoords.textContent = `${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}`;
@@ -249,11 +272,13 @@ function renderHotspotsTable() {
     sumalA.href = "https://inspectorulpadurii.ro/";
     sumalA.target = "_blank";
     sumalA.rel = "noopener noreferrer";
+    sumalA.title = "Copy coordinates and open Inspectorul Pădurii (SUMAL 2.0)";
     sumalA.setAttribute("aria-label", `SUMAL 2.0 timber registry for hotspot #${c.rank}`);
     sumalA.textContent = "SUMAL";
+    sumalA.addEventListener("click", () => copyCoordsForSumal(c.lat, c.lon));
 
     tdAct.append(btnInspect, btnCompare, s2A, sumalA);
-    tr.append(tdRank, tdRisk, tdLoss, tdRecent, tdElev, tdSlope, tdYear, tdCoords, tdAct);
+    tr.append(tdRank, tdRisk, tdLoss, tdRecent, tdElev, tdSlope, tdYear, tdPa, tdCoords, tdAct);
     tbody.appendChild(tr);
   }
 }
@@ -285,6 +310,14 @@ function renderTopHotspotCard(summary) {
     `<div>${top.lossHa.toFixed(1)} ha lost · ${top.recentHa.toFixed(1)} ha in recent 5y</div>` +
     `<div class="mono">${terrainText}</div>` +
     `<div class="mono">${top.lat.toFixed(5)}°N, ${top.lon.toFixed(5)}°E</div>`;
+
+  if (top.primaryProtectedArea) {
+    const paBadge = document.createElement("span");
+    paBadge.className = `pa-pill tier-${top.primaryProtectedArea.tier} top-pa-pill`;
+    paBadge.textContent = `Protected: ${top.primaryProtectedArea.name}`;
+    paBadge.title = `${top.primaryProtectedArea.designation}`;
+    el.appendChild(paBadge);
+  }
 
   const cmpBtn = document.createElement("button");
   cmpBtn.type = "button";
@@ -371,11 +404,14 @@ async function runAnalysis({ refitMap = true } = {}) {
     );
     if (reqId !== activeAnalysisId) return;
 
-    setLoader(true, `Sampling Open-Meteo DEM (${analysis.clusters.length} hotspots)...`);
-    const terrainClusters = await enrichClustersWithTerrain(analysis.clusters);
+    setLoader(true, `Sampling Open-Meteo DEM & WDPA Protected Areas (${analysis.clusters.length} hotspots)...`);
+    const [terrainClusters, paResult] = await Promise.all([
+      enrichClustersWithTerrain(analysis.clusters),
+      fetchProtectedAreas(appState.bbox)
+    ]);
     if (reqId !== activeAnalysisId) return;
 
-    const scored = scoreAllHotspots(terrainClusters);
+    const scored = tagClustersWithProtectedAreas(scoreAllHotspots(terrainClusters), paResult.features);
     const summary = summarizeSector(analysis, scored, appState.sectorName, appState.fromYear, appState.toYear);
 
     appState.analysis = analysis;
@@ -411,6 +447,7 @@ async function runAnalysis({ refitMap = true } = {}) {
     );
     renderElevationDonut(document.getElementById("elevation-chart"), summary);
     renderHotspotsTable();
+    mapView.renderProtectedAreas(paResult.features, appState.paVisible);
     mapView.renderSectorData(appState.bbox, scored, inspectHotspot, openSentinelComparator);
 
     if (analysis.failedTileCount > 0 || !summary.terrainAvailable) {
@@ -529,6 +566,11 @@ function wireEvents() {
       toYear: appState.toYear,
       visible: appState.overlayVisible
     });
+  });
+
+  document.getElementById("toggle-pa-layer").addEventListener("change", (ev) => {
+    appState.paVisible = Boolean(ev.target.checked);
+    mapView.setProtectedAreasVisible(appState.paVisible);
   });
 
   const opacitySlider = document.getElementById("range-loss-opacity");
@@ -663,7 +705,10 @@ function boot() {
   populateSelectors();
   syncYearControls();
   sentinelCompare = createSentinelComparator(document.getElementById("sentinel-dialog"));
-  mapView = createForestMap("forest-map", { onCompareSentinel: openSentinelComparator });
+  mapView = createForestMap("forest-map", {
+    onCompareSentinel: openSentinelComparator,
+    onSumalClick: copyCoordsForSumal
+  });
   const initialBasemap = savedTheme === "light" ? "light" : "dark";
   mapView.setBasemap(initialBasemap);
   syncBasemapControl(initialBasemap);

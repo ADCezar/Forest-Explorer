@@ -25,11 +25,11 @@ def pixel_area_ha(lat: float, z: int, tile_size: int = 512) -> float:
 
 
 def compute_erosion_risk(elevation: float, slope_deg: float, loss_ha: float, recent_ha: float) -> tuple[int, str]:
-    alt = max(0.0, min(1.0, (elevation - 600.0) / 700.0)) * 35.0
-    slope = max(0.0, min(1.0, (slope_deg - 5.0) / 20.0)) * 25.0
-    area = min(25.0, (math.log1p(max(0.0, loss_ha)) / math.log1p(180.0)) * 25.0)
-    recency = (max(0.0, min(1.0, recent_ha / loss_ha)) * 15.0) if loss_ha > 0.01 else 0.0
-    score = round(max(0.0, min(100.0, alt + slope + area + recency)))
+    area = min(50.0, (math.log1p(max(0.0, loss_ha)) / math.log1p(120.0)) * 50.0)
+    recency = (max(0.0, min(1.0, recent_ha / loss_ha)) * 20.0) if loss_ha > 0.01 else 0.0
+    alt = max(0.0, min(1.0, (elevation - 600.0) / 700.0)) * 15.0
+    slope = max(0.0, min(1.0, (slope_deg - 5.0) / 20.0)) * 15.0
+    score = round(max(0.0, min(100.0, area + recency + alt + slope)))
     if score >= 70:
         band = "Critical"
     elif score >= 50:
@@ -59,6 +59,14 @@ class ForestExplorerTests(unittest.TestCase):
         self.assertLessEqual(high_score, 100)
         self.assertGreater(high_score, low_score)
 
+    def test_lowland_clearcut_not_low_risk(self):
+        old_score, old_band = compute_erosion_risk(150, 1.0, 150.0, 0.0)
+        recent_score, recent_band = compute_erosion_risk(150, 1.0, 150.0, 150.0)
+        self.assertGreaterEqual(old_score, 50)
+        self.assertEqual(old_band, "High")
+        self.assertGreaterEqual(recent_score, 70)
+        self.assertEqual(recent_band, "Critical")
+
     def test_required_modules_and_workflow_present(self):
         required = [
             DOCS_DIR / "index.html",
@@ -68,6 +76,7 @@ class ForestExplorerTests(unittest.TestCase):
             DOCS_DIR / "src" / "api" / "elevationApi.js",
             DOCS_DIR / "src" / "api" / "contextApis.js",
             DOCS_DIR / "src" / "api" / "sentinelApi.js",
+            DOCS_DIR / "src" / "api" / "protectedAreasApi.js",
             DOCS_DIR / "src" / "engine" / "riskEngine.js",
             DOCS_DIR / "src" / "ui" / "charts.js",
             DOCS_DIR / "src" / "ui" / "mapView.js",
@@ -81,6 +90,7 @@ class ForestExplorerTests(unittest.TestCase):
         gfw_js = (DOCS_DIR / "src" / "api" / "gfwTiles.js").read_text(encoding="utf-8")
         map_js = (DOCS_DIR / "src" / "ui" / "mapView.js").read_text(encoding="utf-8")
         s2_js = (DOCS_DIR / "src" / "api" / "sentinelApi.js").read_text(encoding="utf-8")
+        pa_js = (DOCS_DIR / "src" / "api" / "protectedAreasApi.js").read_text(encoding="utf-8")
         html = (DOCS_DIR / "index.html").read_text(encoding="utf-8")
         self.assertIn("samplePixelAtLatLon", gfw_js)
         self.assertIn("normalizeLon", gfw_js)
@@ -89,7 +99,9 @@ class ForestExplorerTests(unittest.TestCase):
         self.assertIn("dataspace.copernicus.eu/browser/", map_js)
         self.assertIn("fe-loss-tile", map_js)
         self.assertIn("planetarycomputer.microsoft.com/api/stac/v1/search", s2_js)
+        self.assertIn("data-gis.unep-wcmc.org", pa_js)
         self.assertIn("range-loss-opacity", html)
+        self.assertIn("toggle-pa-layer", html)
         self.assertIn("sentinel-dialog", html)
         self.assertIn('integrity="sha256-', html)
         self.assertIn("<main", html)
