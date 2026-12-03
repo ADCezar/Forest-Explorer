@@ -162,10 +162,15 @@
             <h2 id="map-title">Geospatial Monitor — Maramureș</h2>
             <p class="panel-desc">30m Hansen loss pixels + elevation/slope hotspots. Click anywhere for exact pixel loss year, or any circle for Satellite &amp; Sentinel-2 L2A inspection.</p>
           </div>
-          <div class="map-legend mono">
-            <span class="leg"><span class="dot early"></span>01–14</span>
-            <span class="leg"><span class="dot mid"></span>15–20</span>
-            <span class="leg"><span class="dot recent"></span>21–25</span>
+          <div class="map-head-right">
+            <div class="map-legend mono">
+              <span class="leg"><span class="dot early"></span>01–14</span>
+              <span class="leg"><span class="dot mid"></span>15–20</span>
+              <span class="leg"><span class="dot recent"></span>21–25</span>
+            </div>
+            <button type="button" id="btn-open-timelapse" class="ghost-btn print-hide" title="Compare historical Sentinel-2 imagery inside app">
+              Sentinel-2 Compare
+            </button>
           </div>
         </div>
         <div class="map-box">
@@ -264,6 +269,99 @@
       <span id="tile-tech-note" class="mono">—</span>
     </footer>
   </div>
+
+  <dialog id="sentinel-dialog" class="fe-dialog" closedby="any" aria-labelledby="s2-dialog-title">
+    <div class="s2-dialog-head">
+      <div>
+        <h1 id="s2-dialog-title">Sentinel-2 Time-Lapse Comparator</h1>
+        <p id="s2-dialog-sub" class="s2-dialog-sub mono">—</p>
+      </div>
+      <div class="s2-dialog-head-actions">
+        <a id="s2-ext-copernicus" class="action-btn" href="https://dataspace.copernicus.eu/browser/" target="_blank" rel="noopener noreferrer">
+          <span>Copernicus</span>
+        </a>
+        <button type="button" id="s2-btn-close" class="action-btn" autofocus>Close</button>
+      </div>
+    </div>
+
+    <div class="s2-toolbar">
+      <div id="s2-band-group" class="segmented" role="radiogroup" aria-label="Spectral band mode">
+        <button type="button" class="seg-btn active" data-band="visual" role="radio" aria-checked="true">True Color</button>
+        <button type="button" class="seg-btn" data-band="falseColor" role="radio" aria-checked="false">False Color (NIR)</button>
+        <button type="button" class="seg-btn" data-band="ndvi" role="radio" aria-checked="false">NDVI</button>
+      </div>
+
+      <div id="s2-radius-group" class="segmented" role="radiogroup" aria-label="Window span">
+        <button type="button" class="seg-btn" data-radius="1.5" role="radio" aria-checked="false">3 km</button>
+        <button type="button" class="seg-btn active" data-radius="3" role="radio" aria-checked="true">6 km</button>
+        <button type="button" class="seg-btn" data-radius="6" role="radio" aria-checked="false">12 km</button>
+      </div>
+
+      <div id="s2-view-group" class="segmented" role="radiogroup" aria-label="Comparison view mode">
+        <button type="button" class="seg-btn active" data-view="slider" role="radio" aria-checked="true">Slider</button>
+        <button type="button" class="seg-btn" data-view="side" role="radio" aria-checked="false">Side-by-Side</button>
+      </div>
+
+      <label class="toggle-chip">
+        <input type="checkbox" id="s2-toggle-pin" checked />
+        <span>Target Pin</span>
+      </label>
+    </div>
+
+    <div class="s2-controls-grid">
+      <div class="s2-side-ctl">
+        <span class="micro-label">Before (Left)</span>
+        <div class="ctrl-inline">
+          <select id="s2-year-a" class="fe-select mini mono" aria-label="Before year"></select>
+          <select id="s2-period-a" class="fe-select mini" aria-label="Before month or season"></select>
+          <select id="s2-scene-a" class="fe-select mini mono s2-scene-sel" aria-label="Before cloud-filtered capture"></select>
+        </div>
+      </div>
+
+      <div class="s2-side-ctl">
+        <span class="micro-label">After (Right)</span>
+        <div class="ctrl-inline">
+          <select id="s2-year-b" class="fe-select mini mono" aria-label="After year"></select>
+          <select id="s2-period-b" class="fe-select mini" aria-label="After month or season"></select>
+          <select id="s2-scene-b" class="fe-select mini mono s2-scene-sel" aria-label="After cloud-filtered capture"></select>
+        </div>
+      </div>
+    </div>
+
+    <div class="s2-stage-wrap">
+      <div id="s2-stage" class="s2-stage" style="--split: 50%">
+        <div class="s2-layer s2-layer-b">
+          <img id="s2-img-b" class="s2-img hidden" alt="" />
+          <span id="s2-badge-b" class="s2-badge s2-badge-b mono">After</span>
+          <div id="s2-loader-b" class="s2-layer-state hidden">
+            <div class="spinner"></div>
+            <span class="mono">Fetching Sentinel-2...</span>
+          </div>
+          <div id="s2-empty-b" class="s2-layer-state s2-empty hidden"></div>
+        </div>
+
+        <div class="s2-layer s2-layer-a">
+          <img id="s2-img-a" class="s2-img hidden" alt="" />
+          <span id="s2-badge-a" class="s2-badge s2-badge-a mono">Before</span>
+          <div id="s2-loader-a" class="s2-layer-state hidden">
+            <div class="spinner"></div>
+            <span class="mono">Fetching Sentinel-2...</span>
+          </div>
+          <div id="s2-empty-a" class="s2-layer-state s2-empty hidden"></div>
+        </div>
+
+        <div class="s2-pin" aria-hidden="true"></div>
+        <div class="s2-divider" aria-hidden="true">
+          <span class="s2-handle">&harr;</span>
+        </div>
+        <input type="range" id="s2-split-range" class="s2-split-range" min="0" max="100" value="50" aria-label="Before and after split position" />
+      </div>
+    </div>
+
+    <p class="s2-footnote">
+      Source: Copernicus Sentinel-2 L2A (10m) via Microsoft Planetary Computer STAC (June 2015–2026). Captures are auto-sorted by lowest cloud cover and full tile coverage; switch capture dates above if a local cloud sits over the target.
+    </p>
+  </dialog>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 

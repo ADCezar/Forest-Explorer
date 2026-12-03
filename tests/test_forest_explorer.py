@@ -67,9 +67,11 @@ class ForestExplorerTests(unittest.TestCase):
             DOCS_DIR / "src" / "api" / "gfwTiles.js",
             DOCS_DIR / "src" / "api" / "elevationApi.js",
             DOCS_DIR / "src" / "api" / "contextApis.js",
+            DOCS_DIR / "src" / "api" / "sentinelApi.js",
             DOCS_DIR / "src" / "engine" / "riskEngine.js",
             DOCS_DIR / "src" / "ui" / "charts.js",
             DOCS_DIR / "src" / "ui" / "mapView.js",
+            DOCS_DIR / "src" / "ui" / "sentinelCompare.js",
             REPO_ROOT / ".github" / "workflows" / "deploy.yml",
             REPO_ROOT / "LICENSE",
         ]
@@ -78,6 +80,7 @@ class ForestExplorerTests(unittest.TestCase):
 
         gfw_js = (DOCS_DIR / "src" / "api" / "gfwTiles.js").read_text(encoding="utf-8")
         map_js = (DOCS_DIR / "src" / "ui" / "mapView.js").read_text(encoding="utf-8")
+        s2_js = (DOCS_DIR / "src" / "api" / "sentinelApi.js").read_text(encoding="utf-8")
         html = (DOCS_DIR / "index.html").read_text(encoding="utf-8")
         self.assertIn("samplePixelAtLatLon", gfw_js)
         self.assertIn("normalizeLon", gfw_js)
@@ -85,7 +88,9 @@ class ForestExplorerTests(unittest.TestCase):
         self.assertIn("MAX_CACHED_TILES", gfw_js)
         self.assertIn("dataspace.copernicus.eu/browser/", map_js)
         self.assertIn("fe-loss-tile", map_js)
+        self.assertIn("planetarycomputer.microsoft.com/api/stac/v1/search", s2_js)
         self.assertIn("range-loss-opacity", html)
+        self.assertIn("sentinel-dialog", html)
         self.assertIn('integrity="sha256-', html)
         self.assertIn("<main", html)
         self.assertIn('<meta name="description"', html)

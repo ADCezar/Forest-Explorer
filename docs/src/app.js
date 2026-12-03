@@ -22,10 +22,12 @@ import {
   renderMacroSparkline
 } from "./ui/charts.js";
 import { createForestMap } from "./ui/mapView.js";
+import { createSentinelComparator } from "./ui/sentinelCompare.js";
 
 const THEME_KEY = "fe_theme_v2";
 
 let mapView = null;
+let sentinelCompare = null;
 let userPickedBasemap = false;
 let activeAnalysisId = 0;
 let activeContextId = 0;
@@ -219,6 +221,20 @@ function renderHotspotsTable() {
     btnInspect.setAttribute("aria-label", `Inspect hotspot #${c.rank} on satellite`);
     btnInspect.addEventListener("click", () => inspectHotspot(c));
 
+    const btnCompare = document.createElement("button");
+    btnCompare.type = "button";
+    btnCompare.className = "tbl-btn";
+    btnCompare.textContent = "Compare";
+    btnCompare.setAttribute("aria-label", `Compare Sentinel-2 before and after for hotspot #${c.rank}`);
+    btnCompare.addEventListener("click", () =>
+      openSentinelComparator({
+        lat: c.lat,
+        lon: c.lon,
+        title: `Hotspot #${c.rank} (${appState.sectorName})`,
+        peakYear: c.peakYear
+      })
+    );
+
     const s2A = document.createElement("a");
     s2A.className = "tbl-btn";
     s2A.href = `https://dataspace.copernicus.eu/browser/?zoom=15&lat=${c.lat.toFixed(5)}&lng=${c.lon.toFixed(5)}&datasetId=S2_L2A_CDAS&layerId=1_TRUE_COLOR&cloudCoverage=25`;
@@ -236,7 +252,7 @@ function renderHotspotsTable() {
     sumalA.setAttribute("aria-label", `SUMAL 2.0 timber registry for hotspot #${c.rank}`);
     sumalA.textContent = "SUMAL";
 
-    tdAct.append(btnInspect, s2A, sumalA);
+    tdAct.append(btnInspect, btnCompare, s2A, sumalA);
     tr.append(tdRank, tdRisk, tdLoss, tdRecent, tdElev, tdSlope, tdYear, tdCoords, tdAct);
     tbody.appendChild(tr);
   }
@@ -247,6 +263,10 @@ function inspectHotspot(cluster) {
   mapView.inspectHotspot(cluster);
   syncBasemapControl("satellite");
   document.getElementById("map-title").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function openSentinelComparator(opts) {
+  if (sentinelCompare) sentinelCompare.open(opts);
 }
 
 function renderTopHotspotCard(summary) {
@@ -265,6 +285,20 @@ function renderTopHotspotCard(summary) {
     `<div>${top.lossHa.toFixed(1)} ha lost · ${top.recentHa.toFixed(1)} ha in recent 5y</div>` +
     `<div class="mono">${terrainText}</div>` +
     `<div class="mono">${top.lat.toFixed(5)}°N, ${top.lon.toFixed(5)}°E</div>`;
+
+  const cmpBtn = document.createElement("button");
+  cmpBtn.type = "button";
+  cmpBtn.className = "ghost-btn top-compare-btn print-hide";
+  cmpBtn.textContent = "Compare Sentinel-2 (Before / After)";
+  cmpBtn.addEventListener("click", () =>
+    openSentinelComparator({
+      lat: top.lat,
+      lon: top.lon,
+      title: `Hotspot #${top.rank} (${appState.sectorName})`,
+      peakYear: top.peakYear
+    })
+  );
+  el.appendChild(cmpBtn);
 }
 
 async function loadContextualCards() {
@@ -377,7 +411,7 @@ async function runAnalysis({ refitMap = true } = {}) {
     );
     renderElevationDonut(document.getElementById("elevation-chart"), summary);
     renderHotspotsTable();
-    mapView.renderSectorData(appState.bbox, scored, inspectHotspot);
+    mapView.renderSectorData(appState.bbox, scored, inspectHotspot, openSentinelComparator);
 
     if (analysis.failedTileCount > 0 || !summary.terrainAvailable) {
       const notes = [];
@@ -564,6 +598,30 @@ function wireEvents() {
   document.getElementById("btn-print").addEventListener("click", () => {
     window.print();
   });
+
+  const openTimelapseBtn = document.getElementById("btn-open-timelapse");
+  if (openTimelapseBtn) {
+    openTimelapseBtn.addEventListener("click", () => {
+      const top = appState.summary?.topHotspot;
+      if (top) {
+        openSentinelComparator({
+          lat: top.lat,
+          lon: top.lon,
+          title: `Hotspot #${top.rank} (${appState.sectorName})`,
+          peakYear: top.peakYear
+        });
+      } else {
+        const cLat = (appState.bbox[0] + appState.bbox[2]) / 2;
+        const cLon = (appState.bbox[1] + appState.bbox[3]) / 2;
+        openSentinelComparator({
+          lat: cLat,
+          lon: cLon,
+          title: appState.sectorName,
+          peakYear: appState.summary?.peakYear
+        });
+      }
+    });
+  }
 }
 
 function hydrateFromUrl() {
@@ -604,7 +662,8 @@ function boot() {
   hydrateFromUrl();
   populateSelectors();
   syncYearControls();
-  mapView = createForestMap("forest-map");
+  sentinelCompare = createSentinelComparator(document.getElementById("sentinel-dialog"));
+  mapView = createForestMap("forest-map", { onCompareSentinel: openSentinelComparator });
   const initialBasemap = savedTheme === "light" ? "light" : "dark";
   mapView.setBasemap(initialBasemap);
   syncBasemapControl(initialBasemap);

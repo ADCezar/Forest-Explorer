@@ -55,7 +55,7 @@ const RISK_COLORS = {
   Low: "#10B981"
 };
 
-export function createForestMap(containerId) {
+export function createForestMap(containerId, { onCompareSentinel = null } = {}) {
   const L = window.L;
   if (!L) throw new Error("Leaflet library failed to load.");
 
@@ -200,7 +200,7 @@ export function createForestMap(containerId) {
     ];
   }
 
-  function renderSectorData(bbox, hotspots, onInspectSatellite) {
+  function renderSectorData(bbox, hotspots, onInspectSatellite, onCompareOverride = onCompareSentinel) {
     bboxLayer.clearLayers();
     hotspotLayer.clearLayers();
 
@@ -261,6 +261,21 @@ export function createForestMap(containerId) {
         if (onInspectSatellite) onInspectSatellite(c);
       });
 
+      const cmpBtn = document.createElement("button");
+      cmpBtn.type = "button";
+      cmpBtn.className = "fe-popup-btn";
+      cmpBtn.textContent = "Time-Lapse";
+      cmpBtn.addEventListener("click", () => {
+        if (onCompareOverride) {
+          onCompareOverride({
+            lat: c.lat,
+            lon: c.lon,
+            title: `Hotspot #${c.rank}`,
+            peakYear: c.peakYear
+          });
+        }
+      });
+
       const s2Link = document.createElement("a");
       s2Link.className = "fe-popup-btn";
       s2Link.href = sentinel2Url(c.lat, c.lon);
@@ -283,7 +298,7 @@ export function createForestMap(containerId) {
       gmapsLink.rel = "noopener noreferrer";
       gmapsLink.textContent = "Maps";
 
-      actions.append(satBtn, s2Link, sumalLink, gmapsLink);
+      actions.append(satBtn, cmpBtn, s2Link, sumalLink, gmapsLink);
       popupEl.append(badge, metrics, actions);
       marker.bindPopup(popupEl, { maxWidth: 270 });
       marker.on("click", (ev) => {
@@ -353,8 +368,23 @@ export function createForestMap(containerId) {
     const actions = document.createElement("div");
     actions.className = "fe-popup-actions";
 
+    const cmpBtn = document.createElement("button");
+    cmpBtn.type = "button";
+    cmpBtn.className = "fe-popup-btn primary";
+    cmpBtn.textContent = "Time-Lapse";
+    cmpBtn.addEventListener("click", () => {
+      if (onCompareSentinel) {
+        onCompareSentinel({
+          lat: hit.lat,
+          lon: hit.lon,
+          title: hit.lossYear ? `30m Pixel Loss · ${hit.lossYear}` : "30m Pixel Sample",
+          peakYear: hit.lossYear
+        });
+      }
+    });
+
     const s2A = document.createElement("a");
-    s2A.className = "fe-popup-btn primary";
+    s2A.className = "fe-popup-btn";
     s2A.href = sentinel2Url(hit.lat, hit.lon);
     s2A.target = "_blank";
     s2A.rel = "noopener noreferrer";
@@ -367,7 +397,7 @@ export function createForestMap(containerId) {
     sumalA.rel = "noopener noreferrer";
     sumalA.textContent = "SUMAL 2.0";
 
-    actions.append(s2A, sumalA);
+    actions.append(cmpBtn, s2A, sumalA);
     wrap.append(badge, metrics, note, actions);
     return wrap;
   }
