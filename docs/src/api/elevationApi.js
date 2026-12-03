@@ -47,28 +47,42 @@ export async function enrichClustersWithTerrain(clusters) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const payload = await resp.json();
     const elevs = Array.isArray(payload.elevation) ? payload.elevation : [];
+    if (elevs.length < batch.length * 5) {
+      throw new Error("Incomplete Open-Meteo elevation payload");
+    }
 
     return batch.map((item, idx) => {
       const base = idx * 5;
-      const center = Number(elevs[base] ?? 0);
-      const eN = Number(elevs[base + 1] ?? center);
-      const eS = Number(elevs[base + 2] ?? center);
-      const eE = Number(elevs[base + 3] ?? center);
-      const eW = Number(elevs[base + 4] ?? center);
+      const center = Number(elevs[base]);
+      if (!Number.isFinite(center)) {
+        return {
+          ...item,
+          elevation: null,
+          slopeDeg: null,
+          slopePct: null,
+          terrainAvailable: false
+        };
+      }
+      const eN = Number.isFinite(Number(elevs[base + 1])) ? Number(elevs[base + 1]) : center;
+      const eS = Number.isFinite(Number(elevs[base + 2])) ? Number(elevs[base + 2]) : center;
+      const eE = Number.isFinite(Number(elevs[base + 3])) ? Number(elevs[base + 3]) : center;
+      const eW = Number.isFinite(Number(elevs[base + 4])) ? Number(elevs[base + 4]) : center;
       const { slopeDeg, slopePct } = computeSlopeFromStencil(eN, eS, eE, eW);
       return {
         ...item,
         elevation: Math.round(center),
         slopeDeg: Number(slopeDeg.toFixed(1)),
-        slopePct: Number(slopePct.toFixed(1))
+        slopePct: Number(slopePct.toFixed(1)),
+        terrainAvailable: true
       };
     });
   } catch {
     return batch.map((item) => ({
       ...item,
-      elevation: 0,
-      slopeDeg: 0,
-      slopePct: 0
+      elevation: null,
+      slopeDeg: null,
+      slopePct: null,
+      terrainAvailable: false
     }));
   }
 }

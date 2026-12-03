@@ -46,8 +46,9 @@ export function clamp(val, lo, hi) {
 }
 
 export function computeErosionRisk(cluster) {
-  const elev = Number(cluster.elevation) || 0;
-  const slope = Number(cluster.slopeDeg) || 0;
+  const hasTerrain = cluster.terrainAvailable !== false && Number.isFinite(cluster.elevation);
+  const elev = hasTerrain ? Number(cluster.elevation) : 0;
+  const slope = hasTerrain && Number.isFinite(cluster.slopeDeg) ? Number(cluster.slopeDeg) : 0;
   const lossHa = Math.max(0, Number(cluster.lossHa) || 0);
   const recentHa = Math.max(0, Number(cluster.recentHa) || 0);
 
@@ -87,6 +88,7 @@ export function scoreAllHotspots(clusters) {
       const risk = computeErosionRisk(c);
       return {
         ...c,
+        terrainAvailable: c.terrainAvailable !== false && Number.isFinite(c.elevation),
         riskScore: risk.score,
         riskBand: risk.band,
         riskTone: risk.tone
@@ -102,8 +104,11 @@ export function summarizeSector(analysis, enrichedClusters, sectorName, fromYear
   let foothillCount = 0;
   let alpineHa = 0;
   let highRiskHotspots = 0;
+  const terrainAvailable =
+    enrichedClusters.length === 0 || enrichedClusters.some((c) => c.terrainAvailable !== false && Number.isFinite(c.elevation));
 
   for (const c of enrichedClusters) {
+    if (c.terrainAvailable === false || !Number.isFinite(c.elevation)) continue;
     if (c.elevation > 1000) {
       alpineCount++;
       alpineHa += c.lossHa;
@@ -128,22 +133,30 @@ export function summarizeSector(analysis, enrichedClusters, sectorName, fromYear
 
   const topHotspot = enrichedClusters[0] || null;
   const totalCount = enrichedClusters.length || 1;
-  const montaneSharePct = Math.round(((alpineCount + montaneCount) / totalCount) * 100);
+  const montaneSharePct = terrainAvailable ? Math.round(((alpineCount + montaneCount) / totalCount) * 100) : 0;
 
   let brief = "";
   if (enrichedClusters.length === 0) {
     brief = `Scanned ${sectorName} across ${fromYear}-${toYear} (${analysis.totalFilteredHa.toFixed(1)} ha total). No clustered hotspots exceeded the 0.35 ha aggregation threshold.`;
   } else {
+    const terrainSentence = terrainAvailable
+      ? `${alpineCount + montaneCount} of ${enrichedClusters.length} primary clusters (${montaneSharePct}%, ${alpineHa.toFixed(0)} ha) sit above 800 m elevation. `
+      : `Open-Meteo DEM elevation feed was unavailable; altitude and slope terms were excluded from cluster scoring. `;
+    const topMeta =
+      topHotspot && topHotspot.terrainAvailable !== false && Number.isFinite(topHotspot.elevation)
+        ? `${topHotspot.elevation} m / ${topHotspot.slopeDeg}° slope`
+        : "DEM offline";
     brief =
       `Analyzed ${sectorName} (${fromYear}-${toYear}) using Hansen UMD ${analysis.version} 30m satellite tiles at zoom ${analysis.zoom}. ` +
       `Detected ${analysis.totalFilteredHa.toFixed(0)} ha cumulative tree cover loss, peaking in ${peakYear} (${peakHa.toFixed(1)} ha). ` +
-      `${alpineCount + montaneCount} of ${enrichedClusters.length} primary clusters (${montaneSharePct}%, ${alpineHa.toFixed(0)} ha) sit above 800 m elevation. ` +
+      terrainSentence +
       (topHotspot
-        ? `Highest vulnerability cluster: Rank #1 at ${topHotspot.elevation} m / ${topHotspot.slopeDeg}° slope (${topHotspot.lossHa.toFixed(1)} ha, Risk Score ${topHotspot.riskScore}/100, peak ${topHotspot.peakYear}).`
+        ? `Highest vulnerability cluster: Rank #1 at ${topMeta} (${topHotspot.lossHa.toFixed(1)} ha, Risk Score ${topHotspot.riskScore}/100, peak ${topHotspot.peakYear}).`
         : "");
   }
 
   return {
+    terrainAvailable,
     alpineCount,
     montaneCount,
     foothillCount,
@@ -187,9 +200,9 @@ export function clustersToCsv(clusters, sectorName) {
         c.lon.toFixed(5),
         c.lossHa.toFixed(2),
         c.recentHa.toFixed(2),
-        c.elevation,
-        c.slopeDeg,
-        c.slopePct,
+        Number.isFinite(c.elevation) ? c.elevation : "",
+        Number.isFinite(c.slopeDeg) ? c.slopeDeg : "",
+        Number.isFinite(c.slopePct) ? c.slopePct : "",
         c.riskScore,
         c.riskBand,
         c.peakYear,
@@ -216,14 +229,16 @@ export function clustersToGeoJson(clusters, sectorName, fromYear, toYear) {
         type: "Feature",
         geometry: {
           type: "Point",
-          coordinates: [Number(c.lon.toFixed(5)), Number(c.lat.toFixed(5)), c.elevation]
+          coordinates: Number.isFinite(c.elevation)
+            ? [Number(c.lon.toFixed(5)), Number(c.lat.toFixed(5)), c.elevation]
+            : [Number(c.lon.toFixed(5)), Number(c.lat.toFixed(5))]
         },
         properties: {
           rank: c.rank,
           loss_ha: Number(c.lossHa.toFixed(2)),
           recent_5y_ha: Number(c.recentHa.toFixed(2)),
-          elevation_m: c.elevation,
-          slope_deg: c.slopeDeg,
+          elevation_m: Number.isFinite(c.elevation) ? c.elevation : null,
+          slope_deg: Number.isFinite(c.slopeDeg) ? c.slopeDeg : null,
           risk_score: c.riskScore,
           risk_band: c.riskBand,
           peak_year: c.peakYear,

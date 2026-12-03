@@ -2,7 +2,7 @@
  * Forest-Explorer v2.0 Application Controller
  */
 
-import { analyzeBboxFromTiles } from "./api/gfwTiles.js";
+import { analyzeBboxFromTiles, normalizeBbox } from "./api/gfwTiles.js";
 import { enrichClustersWithTerrain } from "./api/elevationApi.js";
 import {
   fetchRegionalWildfires,
@@ -26,6 +26,9 @@ import { createForestMap } from "./ui/mapView.js";
 const THEME_KEY = "fe_theme_v2";
 
 let mapView = null;
+let userPickedBasemap = false;
+let activeAnalysisId = 0;
+let activeContextId = 0;
 let appState = {
   sectorId: "maramures",
   bbox: [...CARPATHIAN_SECTORS.maramures.bbox],
@@ -49,15 +52,32 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
 }
 
+function syncBasemapControl(activeKey) {
+  document.querySelectorAll("#basemap-seg .seg-btn").forEach((b) => {
+    const isActive = b.dataset.basemap === activeKey;
+    b.classList.toggle("active", isActive);
+    b.setAttribute("aria-checked", isActive ? "true" : "false");
+  });
+}
+
 function setTheme(theme) {
   document.documentElement.classList.add("no-theme-transition");
   document.documentElement.setAttribute("data-theme", theme);
+  const themeBtn = document.getElementById("btn-theme");
+  if (themeBtn) {
+    themeBtn.setAttribute("aria-label", theme === "light" ? "Switch to dark theme" : "Switch to light theme");
+  }
   const icon = document.getElementById("icon-theme");
   if (icon) {
     icon.innerHTML =
       theme === "light"
         ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
         : '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
+  }
+  if (mapView && !userPickedBasemap) {
+    const targetBasemap = theme === "light" ? "light" : "dark";
+    mapView.setBasemap(targetBasemap);
+    syncBasemapControl(targetBasemap);
   }
   try {
     window.localStorage.setItem(THEME_KEY, theme);
@@ -73,10 +93,17 @@ function setLoader(visible, text = "Fetching satellite tiles...") {
   if (loader) loader.classList.toggle("hidden", !visible);
 }
 
-function setLiveStatus(text, isReady = true) {
+function setLiveStatus(text, tone = "ready") {
   document.getElementById("live-status-text").textContent = text;
   const dot = document.querySelector("#live-status-pill .status-dot");
-  if (dot) dot.style.background = isReady ? "var(--sage)" : "var(--amber)";
+  if (!dot) return;
+  if (tone === "error") {
+    dot.style.background = "var(--coral)";
+  } else if (tone === "loading" || tone === "partial") {
+    dot.style.background = "var(--amber)";
+  } else {
+    dot.style.background = "var(--sage)";
+  }
 }
 
 function populateSelectors() {
@@ -118,7 +145,9 @@ function syncYearControls() {
   document.getElementById("select-to-year").value = String(appState.toYear);
   const key = `${appState.fromYear}-${appState.toYear}`;
   document.querySelectorAll(".pill-btn[data-range]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.range === key);
+    const isActive = b.dataset.range === key;
+    b.classList.toggle("active", isActive);
+    b.setAttribute("aria-pressed", isActive ? "true" : "false");
   });
 }
 
@@ -144,8 +173,9 @@ function renderHotspotsTable() {
   for (const c of sorted) {
     const tr = document.createElement("tr");
 
-    const tdRank = document.createElement("td");
-    tdRank.className = "mono";
+    const tdRank = document.createElement("th");
+    tdRank.scope = "row";
+    tdRank.className = "mono sticky-col";
     tdRank.textContent = `#${c.rank}`;
 
     const tdRisk = document.createElement("td");
@@ -162,13 +192,14 @@ function renderHotspotsTable() {
     tdRecent.className = "mono";
     tdRecent.textContent = `${c.recentHa.toFixed(1)} ha`;
 
+    const hasTerrain = c.terrainAvailable !== false && Number.isFinite(c.elevation);
     const tdElev = document.createElement("td");
     tdElev.className = "mono";
-    tdElev.textContent = `${c.elevation} m`;
+    tdElev.textContent = hasTerrain ? `${c.elevation} m` : "—";
 
     const tdSlope = document.createElement("td");
     tdSlope.className = "mono";
-    tdSlope.textContent = `${c.slopeDeg.toFixed(1)}°`;
+    tdSlope.textContent = hasTerrain && Number.isFinite(c.slopeDeg) ? `${c.slopeDeg.toFixed(1)}°` : "—";
 
     const tdYear = document.createElement("td");
     tdYear.className = "mono";
@@ -185,6 +216,7 @@ function renderHotspotsTable() {
     btnInspect.type = "button";
     btnInspect.className = "tbl-btn";
     btnInspect.textContent = "Inspect";
+    btnInspect.setAttribute("aria-label", `Inspect hotspot #${c.rank} on satellite`);
     btnInspect.addEventListener("click", () => inspectHotspot(c));
 
     const s2A = document.createElement("a");
@@ -193,6 +225,7 @@ function renderHotspotsTable() {
     s2A.target = "_blank";
     s2A.rel = "noopener noreferrer";
     s2A.title = "Open latest Copernicus Sentinel-2 L2A optical view";
+    s2A.setAttribute("aria-label", `S2 Sentinel-2 optical imagery for hotspot #${c.rank}`);
     s2A.textContent = "S2";
 
     const sumalA = document.createElement("a");
@@ -200,6 +233,7 @@ function renderHotspotsTable() {
     sumalA.href = "https://inspectorulpadurii.ro/";
     sumalA.target = "_blank";
     sumalA.rel = "noopener noreferrer";
+    sumalA.setAttribute("aria-label", `SUMAL 2.0 timber registry for hotspot #${c.rank}`);
     sumalA.textContent = "SUMAL";
 
     tdAct.append(btnInspect, s2A, sumalA);
@@ -209,10 +243,9 @@ function renderHotspotsTable() {
 }
 
 function inspectHotspot(cluster) {
+  userPickedBasemap = true;
   mapView.inspectHotspot(cluster);
-  document.querySelectorAll("#basemap-seg .seg-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.basemap === "satellite");
-  });
+  syncBasemapControl("satellite");
   document.getElementById("map-title").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -223,14 +256,19 @@ function renderTopHotspotCard(summary) {
     el.textContent = "No high-risk cluster in this filter window.";
     return;
   }
+  const terrainText =
+    top.terrainAvailable !== false && Number.isFinite(top.elevation)
+      ? `${top.elevation} m elevation · ${top.slopeDeg.toFixed(1)}° slope · peak ${top.peakYear}`
+      : `DEM offline · peak ${top.peakYear}`;
   el.innerHTML =
     `<div><strong>Rank #${top.rank} — ${top.riskBand} (${top.riskScore}/100)</strong></div>` +
     `<div>${top.lossHa.toFixed(1)} ha lost · ${top.recentHa.toFixed(1)} ha in recent 5y</div>` +
-    `<div class="mono">${top.elevation} m elevation · ${top.slopeDeg.toFixed(1)}° slope · peak ${top.peakYear}</div>` +
+    `<div class="mono">${terrainText}</div>` +
     `<div class="mono">${top.lat.toFixed(5)}°N, ${top.lon.toFixed(5)}°E</div>`;
 }
 
 async function loadContextualCards() {
+  const reqId = ++activeContextId;
   const centerLat = (appState.bbox[0] + appState.bbox[2]) / 2;
   const centerLon = (appState.bbox[1] + appState.bbox[3]) / 2;
 
@@ -239,6 +277,8 @@ async function loadContextualCards() {
     fetchRomaniaForestMacro(),
     fetchRegionalWildfires()
   ]);
+
+  if (reqId !== activeContextId) return;
 
   if (weather) {
     document.getElementById("kpi-weather").textContent =
@@ -257,6 +297,9 @@ async function loadContextualCards() {
     const sign = macro.deltaPct >= 0 ? "+" : "";
     document.getElementById("kpi-macro-sub").textContent = `${sign}${macro.deltaPct}% vs ${macro.baselineYear} · ${fireTxt}`;
     renderMacroSparkline(document.getElementById("macro-spark"), macro.series);
+  } else {
+    document.getElementById("kpi-macro").textContent = "Unavailable";
+    document.getElementById("kpi-macro-sub").textContent = "World Bank feed timed out";
   }
 
   if (fires.available) {
@@ -265,7 +308,8 @@ async function loadContextualCards() {
 }
 
 async function runAnalysis({ refitMap = true } = {}) {
-  setLiveStatus("Analyzing satellite tiles...", false);
+  const reqId = ++activeAnalysisId;
+  setLiveStatus("Analyzing satellite tiles...", "loading");
   setLoader(true, "Fetching live Hansen UMD v1.13 tiles...");
 
   document.getElementById("map-title").textContent = `Geospatial Monitor — ${appState.sectorName}`;
@@ -285,11 +329,18 @@ async function runAnalysis({ refitMap = true } = {}) {
       appState.bbox,
       appState.fromYear,
       appState.toYear,
-      (done, total, z) => setLoader(true, `Decoding Hansen 30m tiles (${done}/${total} at z${z})...`)
+      (done, total, z) => {
+        if (reqId === activeAnalysisId) {
+          setLoader(true, `Decoding Hansen 30m tiles (${done}/${total} at z${z})...`);
+        }
+      }
     );
+    if (reqId !== activeAnalysisId) return;
 
     setLoader(true, `Sampling Open-Meteo DEM (${analysis.clusters.length} hotspots)...`);
     const terrainClusters = await enrichClustersWithTerrain(analysis.clusters);
+    if (reqId !== activeAnalysisId) return;
+
     const scored = scoreAllHotspots(terrainClusters);
     const summary = summarizeSector(analysis, scored, appState.sectorName, appState.fromYear, appState.toYear);
 
@@ -303,9 +354,14 @@ async function runAnalysis({ refitMap = true } = {}) {
       `Peak ${summary.peakYear} (${summary.peakHa.toFixed(1)} ha) · ${analysis.filteredPixelCount.toLocaleString()} px`;
 
     // KPI 2: Alpine Risk
-    document.getElementById("kpi-alpine").textContent = `${summary.highRiskHotspots} / ${scored.length} hotspots`;
-    document.getElementById("kpi-alpine-sub").textContent =
-      `${summary.alpineHa.toFixed(0)} ha in montane zone (>=800 m)`;
+    if (summary.terrainAvailable) {
+      document.getElementById("kpi-alpine").textContent = `${summary.highRiskHotspots} / ${scored.length} hotspots`;
+      document.getElementById("kpi-alpine-sub").textContent =
+        `${summary.alpineHa.toFixed(0)} ha in montane zone (>=800 m)`;
+    } else {
+      document.getElementById("kpi-alpine").textContent = "DEM offline";
+      document.getElementById("kpi-alpine-sub").textContent = "Open-Meteo elevation unavailable";
+    }
 
     document.getElementById("brief-text").textContent = summary.brief;
     document.getElementById("tile-tech-note").textContent =
@@ -323,12 +379,22 @@ async function runAnalysis({ refitMap = true } = {}) {
     renderHotspotsTable();
     mapView.renderSectorData(appState.bbox, scored, inspectHotspot);
 
-    setLiveStatus(`Live GFW ${analysis.version} · ${scored.length} hotspots`, true);
+    if (analysis.failedTileCount > 0 || !summary.terrainAvailable) {
+      const notes = [];
+      if (analysis.failedTileCount > 0) notes.push(`${analysis.failedTileCount} tiles failed`);
+      if (!summary.terrainAvailable) notes.push("DEM offline");
+      setLiveStatus(`Partial GFW ${analysis.version} · ${notes.join(" · ")}`, "partial");
+    } else {
+      setLiveStatus(`Live GFW ${analysis.version} · ${scored.length} hotspots`, "ready");
+    }
   } catch (err) {
-    setLiveStatus("Satellite feed error", false);
+    if (reqId !== activeAnalysisId) return;
+    setLiveStatus("Satellite feed error", "error");
     showToast(`Analysis error: ${err.message}`);
   } finally {
-    setLoader(false);
+    if (reqId === activeAnalysisId) {
+      setLoader(false);
+    }
   }
 
   loadContextualCards();
@@ -396,13 +462,29 @@ function wireEvents() {
     });
   });
 
-  document.querySelectorAll("#basemap-seg .seg-btn").forEach((btn) => {
+  const filterBtn = document.getElementById("btn-toggle-filters");
+  const advFilters = document.getElementById("advanced-filters");
+  if (filterBtn && advFilters) {
+    filterBtn.addEventListener("click", () => {
+      const open = advFilters.classList.toggle("is-open");
+      filterBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+
+  const basemapBtns = Array.from(document.querySelectorAll("#basemap-seg .seg-btn"));
+  basemapBtns.forEach((btn, idx) => {
     btn.addEventListener("click", () => {
       const key = btn.dataset.basemap;
+      userPickedBasemap = true;
       mapView.setBasemap(key);
-      document.querySelectorAll("#basemap-seg .seg-btn").forEach((b) => {
-        b.classList.toggle("active", b === btn);
-      });
+      syncBasemapControl(key);
+    });
+    btn.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      ev.preventDefault();
+      const nextIdx = (idx + (ev.key === "ArrowRight" ? 1 : -1) + basemapBtns.length) % basemapBtns.length;
+      basemapBtns[nextIdx].focus();
+      basemapBtns[nextIdx].click();
     });
   });
 
@@ -423,8 +505,9 @@ function wireEvents() {
     mapView.setLossOpacity(pct / 100);
   });
 
-  document.querySelectorAll(".hotspot-table th[data-sort]").forEach((th) => {
-    th.addEventListener("click", () => {
+  document.querySelectorAll(".hotspot-table th[data-sort] .th-sort-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const th = btn.closest("th");
       const key = th.dataset.sort;
       if (appState.sortKey === key) {
         appState.sortDir = appState.sortDir === "desc" ? "asc" : "desc";
@@ -432,9 +515,18 @@ function wireEvents() {
         appState.sortKey = key;
         appState.sortDir = key === "rank" ? "asc" : "desc";
       }
-      document.querySelectorAll(".hotspot-table th").forEach((x) => x.classList.remove("sorted"));
+      document.querySelectorAll(".hotspot-table th").forEach((x) => {
+        x.classList.remove("sorted");
+        x.removeAttribute("aria-sort");
+      });
       th.classList.add("sorted");
+      const ariaDir = appState.sortDir === "asc" ? "ascending" : "descending";
+      th.setAttribute("aria-sort", ariaDir);
       renderHotspotsTable();
+      const sortStatus = document.getElementById("table-sort-status");
+      if (sortStatus) {
+        sortStatus.textContent = `Sorted by ${btn.textContent.trim()}, ${ariaDir}, ${appState.hotspots.length} rows`;
+      }
     });
   });
 
@@ -488,11 +580,12 @@ function hydrateFromUrl() {
     appState.bbox = [...CARPATHIAN_SECTORS[zone].bbox];
   } else if (bboxStr) {
     const parts = bboxStr.split(",").map(Number);
-    if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+    const valid = normalizeBbox(parts);
+    if (valid && valid[2] - valid[0] <= 20 && valid[3] - valid[1] <= 30) {
       appState.sectorId = "custom";
       appState.sectorName = "Shared Region";
       appState.regionName = "Custom BBOX";
-      appState.bbox = parts;
+      appState.bbox = valid;
     }
   }
 
@@ -512,6 +605,9 @@ function boot() {
   populateSelectors();
   syncYearControls();
   mapView = createForestMap("forest-map");
+  const initialBasemap = savedTheme === "light" ? "light" : "dark";
+  mapView.setBasemap(initialBasemap);
+  syncBasemapControl(initialBasemap);
   wireEvents();
 
   window.__FE_DEBUG__ = {

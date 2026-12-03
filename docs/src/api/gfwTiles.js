@@ -13,9 +13,48 @@ const GFW_TILE_URL = "https://tiles.globalforestwatch.org/umd_tree_cover_loss";
 const EARTH_CIRCUMFERENCE_M = 40075016.686;
 const MIN_YEAR = 2001;
 const MAX_YEAR = 2025;
+const MAX_CACHED_TILES = 96;
+const MAX_ANALYSIS_TILES = 24;
+const TILE_FETCH_CONCURRENCY = 8;
 
 const tileCache = new Map();
 const inflightTiles = new Map();
+
+function getCachedTile(key) {
+  if (!tileCache.has(key)) return undefined;
+  const val = tileCache.get(key);
+  tileCache.delete(key);
+  tileCache.set(key, val);
+  return val;
+}
+
+function setCachedTile(key, val) {
+  if (!val || val.failed) return;
+  if (tileCache.has(key)) tileCache.delete(key);
+  tileCache.set(key, val);
+  while (tileCache.size > MAX_CACHED_TILES) {
+    const oldestKey = tileCache.keys().next().value;
+    tileCache.delete(oldestKey);
+  }
+}
+
+export function normalizeLon(lon) {
+  const n = Number(lon);
+  if (!Number.isFinite(n)) return 0;
+  return ((((n + 180) % 360) + 360) % 360) - 180;
+}
+
+export function normalizeBbox(rawBbox) {
+  if (!Array.isArray(rawBbox) || rawBbox.length !== 4) return null;
+  const nums = rawBbox.map(Number);
+  if (!nums.every((n) => Number.isFinite(n))) return null;
+  const minLat = Math.max(-85, Math.min(85, nums[0]));
+  const minLon = Math.max(-180, Math.min(180, nums[1]));
+  const maxLat = Math.max(-85, Math.min(85, nums[2]));
+  const maxLon = Math.max(-180, Math.min(180, nums[3]));
+  if (minLat >= maxLat || minLon >= maxLon) return null;
+  return [minLat, minLon, maxLat, maxLon];
+}
 
 export function latLonToTile(lat, lon, z) {
   const n = 2 ** z;
@@ -43,7 +82,7 @@ export function pixelAreaHa(lat, z, tileSize = 512) {
 
 export function pickAnalysisZoom(bbox, maxTiles = 16) {
   const [minLat, minLon, maxLat, maxLon] = bbox;
-  for (let z = 11; z >= 7; z--) {
+  for (let z = 11; z >= 4; z--) {
     const nw = latLonToTile(maxLat, minLon, z);
     const se = latLonToTile(minLat, maxLon, z);
     const count = (se.x - nw.x + 1) * (se.y - nw.y + 1);
@@ -51,7 +90,7 @@ export function pickAnalysisZoom(bbox, maxTiles = 16) {
       return z;
     }
   }
-  return 7;
+  return 4;
 }
 
 async function decodeTileFromBlob(blob, version, z, x, y) {
@@ -70,29 +109,36 @@ async function decodeTileFromBlob(blob, version, z, x, y) {
 
 export async function fetchTileRaster(z, x, y) {
   const key = `${z}/${x}/${y}`;
-  if (tileCache.has(key)) return tileCache.get(key);
+  const cached = getCachedTile(key);
+  if (cached) return cached;
   if (inflightTiles.has(key)) return inflightTiles.get(key);
 
   const task = (async () => {
     for (const ver of GFW_VERSIONS) {
-      const url = `${GFW_TILE_URL}/${ver}/tcd_30/${z}/${x}/${y}.png`;
-      try {
-        const resp = await fetch(url, { mode: "cors", signal: AbortSignal.timeout(12000) });
-        if (resp.status === 404 || resp.status === 204) {
-          const emptyRec = { empty: true, version: ver, z, x, y, width: 512, height: 512, data: null };
-          tileCache.set(key, emptyRec);
-          return emptyRec;
+      const urls = [
+        `${GFW_TILE_URL}/${ver}/dynamic/${z}/${x}/${y}.png?implementation=tcd_30`,
+        `${GFW_TILE_URL}/${ver}/tcd_30/${z}/${x}/${y}.png`
+      ];
+      for (const url of urls) {
+        try {
+          const resp = await fetch(url, { mode: "cors", signal: AbortSignal.timeout(12000) });
+          if (resp.status === 404 || resp.status === 204) {
+            const emptyRec = { empty: true, failed: false, version: ver, z, x, y, width: 512, height: 512, data: null };
+            setCachedTile(key, emptyRec);
+            return emptyRec;
+          }
+          if (!resp.ok) continue;
+          const blob = await resp.blob();
+          const decoded = await decodeTileFromBlob(blob, ver, z, x, y);
+          const rec = { ...decoded, failed: false };
+          setCachedTile(key, rec);
+          return rec;
+        } catch {
+          // Fallback cleanly to legacy/next dataset endpoint
         }
-        if (!resp.ok) continue;
-        const blob = await resp.blob();
-        const decoded = await decodeTileFromBlob(blob, ver, z, x, y);
-        tileCache.set(key, decoded);
-        return decoded;
-      } catch {
-        // Fallback cleanly to next dataset version
       }
     }
-    return { empty: true, version: "none", z, x, y, width: 512, height: 512, data: null };
+    return { empty: true, failed: true, version: "none", z, x, y, width: 512, height: 512, data: null };
   })();
 
   inflightTiles.set(key, task);
@@ -103,9 +149,26 @@ export async function fetchTileRaster(z, x, y) {
   }
 }
 
+async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = MAX_YEAR, onProgress = null) {
-  const [minLat, minLon, maxLat, maxLon] = bbox;
-  const z = pickAnalysisZoom(bbox, 16);
+  const validBbox = normalizeBbox(bbox);
+  if (!validBbox) {
+    throw new Error("Invalid map bounding box coordinates.");
+  }
+  const [minLat, minLon, maxLat, maxLon] = validBbox;
+  const z = pickAnalysisZoom(validBbox, 16);
   const nw = latLonToTile(maxLat, minLon, z);
   const se = latLonToTile(minLat, maxLon, z);
 
@@ -116,15 +179,22 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
     }
   }
 
+  if (coords.length > MAX_ANALYSIS_TILES) {
+    throw new Error("Selected map viewport is too wide to decode. Zoom in and try again.");
+  }
+
   let completed = 0;
-  const tiles = await Promise.all(
-    coords.map(async (c) => {
-      const t = await fetchTileRaster(c.z, c.x, c.y);
-      completed++;
-      if (onProgress) onProgress(completed, coords.length, z);
-      return t;
-    })
-  );
+  const tiles = await mapWithConcurrency(coords, TILE_FETCH_CONCURRENCY, async (c) => {
+    const t = await fetchTileRaster(c.z, c.x, c.y);
+    completed++;
+    if (onProgress) onProgress(completed, coords.length, z);
+    return t;
+  });
+
+  const failedTileCount = tiles.filter((t) => t?.failed).length;
+  if (coords.length > 0 && failedTileCount === coords.length) {
+    throw new Error("Hansen satellite tile requests failed or timed out.");
+  }
 
   const annualLossHa = {};
   for (let yr = MIN_YEAR; yr <= MAX_YEAR; yr++) annualLossHa[yr] = 0;
@@ -135,7 +205,7 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
   const lonSpan = Math.max(1e-5, maxLon - minLon);
   const cells = new Array(GRID_ROWS * GRID_COLS).fill(null);
 
-  const recentCutoff = Math.max(2021, toYear - 4);
+  const recentCutoff = Math.max(fromYear, toYear - 4);
   let totalFilteredHa = 0;
   let totalAllYearsHa = 0;
   let recentFilteredHa = 0;
@@ -144,7 +214,7 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
 
   for (const tile of tiles) {
     if (!tile || tile.empty || !tile.data) continue;
-    if (tile.version) activeVersion = tile.version;
+    if (tile.version && tile.version !== "none") activeVersion = tile.version;
 
     const { width, height, data, x: tx, y: ty, z: tz } = tile;
     const nwCoord = tileToLatLon(tx, ty, tz);
@@ -253,9 +323,11 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
     version: activeVersion,
     zoom: z,
     tileCount: coords.length,
-    bbox,
+    failedTileCount,
+    bbox: validBbox,
     fromYear,
     toYear,
+    recentCutoff,
     annualLossHa,
     totalFilteredHa,
     totalAllYearsHa,
@@ -266,10 +338,11 @@ export async function analyzeBboxFromTiles(bbox, fromYear = MIN_YEAR, toYear = M
 }
 
 export async function samplePixelAtLatLon(lat, lon, z = 12) {
+  const normLon = normalizeLon(lon);
   const n = 2 ** z;
   const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
   const rad = (clampedLat * Math.PI) / 180;
-  const xFloat = ((lon + 180) / 360) * n;
+  const xFloat = ((normLon + 180) / 360) * n;
   const yFloat = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
 
   const tx = Math.max(0, Math.min(n - 1, Math.floor(xFloat)));
@@ -277,7 +350,15 @@ export async function samplePixelAtLatLon(lat, lon, z = 12) {
   const decoded = await fetchTileRaster(z, tx, ty);
 
   if (!decoded || decoded.empty || !decoded.data) {
-    return { lossYear: null, intensity: 0, version: decoded?.version || "v1.13", lat, lon, zoom: z };
+    return {
+      lossYear: null,
+      intensity: 0,
+      version: decoded?.version || "v1.13",
+      failed: Boolean(decoded?.failed),
+      lat,
+      lon: normLon,
+      zoom: z
+    };
   }
 
   const px = Math.max(0, Math.min(decoded.width - 1, Math.floor((xFloat - tx) * decoded.width)));
@@ -292,11 +373,12 @@ export async function samplePixelAtLatLon(lat, lon, z = 12) {
       lossYear: 2000 + b,
       intensity: Math.round((r / 255) * 100),
       version: decoded.version,
+      failed: false,
       lat,
-      lon,
+      lon: normLon,
       zoom: z
     };
   }
 
-  return { lossYear: null, intensity: 0, version: decoded.version, lat, lon, zoom: z };
+  return { lossYear: null, intensity: 0, version: decoded.version, failed: false, lat, lon: normLon, zoom: z };
 }

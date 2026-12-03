@@ -1,6 +1,6 @@
 /**
  * Interactive Leaflet Map Controller:
- *   - 3 basemaps: Dark Tactical (Carto), Esri World Imagery (Satellite), OpenTopoMap
+ *   - 4 basemaps: Esri Dark Gray Canvas, Esri Light Gray Canvas, Esri World Imagery (Satellite), OpenTopoMap
  *   - Live Hansen UMD 30m Canopy Loss Canvas GridLayer filtered by [fromYear, toYear]
  *   - Hotspot Risk Markers + Satellite Zoom Inspector + Regional Wildfire Markers
  */
@@ -16,6 +16,15 @@ const BASEMAPS = {
     urls: [
       "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
       "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+    ],
+    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
+    maxNativeZoom: 16,
+    maxZoom: 18
+  },
+  light: {
+    urls: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
     ],
     attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
     maxNativeZoom: 16,
@@ -228,12 +237,16 @@ export function createForestMap(containerId) {
       badge.style.color = col;
       badge.textContent = `#${c.rank} · ${c.riskBand} Risk (${c.riskScore}/100)`;
 
+      const terrainLabel =
+        c.terrainAvailable !== false && Number.isFinite(c.elevation)
+          ? `${c.elevation} m · ${c.slopeDeg}°`
+          : "DEM n/a";
       const metrics = document.createElement("div");
       metrics.className = "fe-popup-metrics";
       metrics.innerHTML =
         `<div><span>Canopy Loss:</span> <strong>${c.lossHa.toFixed(1)} ha</strong></div>` +
         `<div><span>Recent 5y:</span> <strong>${c.recentHa.toFixed(1)} ha</strong></div>` +
-        `<div><span>Elevation / Slope:</span> <strong>${c.elevation} m · ${c.slopeDeg}°</strong></div>` +
+        `<div><span>Elevation / Slope:</span> <strong>${terrainLabel}</strong></div>` +
         `<div><span>Peak Year:</span> <strong>${c.peakYear}</strong></div>` +
         `<div><span>Coordinates:</span> <strong>${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</strong></div>`;
 
@@ -374,6 +387,10 @@ export function createForestMap(containerId) {
     try {
       const hit = await samplePixelAtLatLon(lat, lng, sampleZ);
       if (reqId !== activePixelReqId) return;
+      if (hit.failed) {
+        loading.textContent = "Hansen pixel tile request failed or timed out.";
+        return;
+      }
       popup.setContent(buildPixelPopupNode(hit));
       popup.update();
     } catch {

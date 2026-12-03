@@ -4,10 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Forest-Explorer v2.0 — Satellite Deforestation & Alpine Erosion Intelligence</title>
+  <meta name="description" content="Client-side 30m Hansen UMD v1.13 satellite canopy loss decoder, Open-Meteo DEM slope analysis, and Copernicus Sentinel-2 cross-verification for the Romanian Carpathians." />
+  <meta property="og:title" content="Forest-Explorer v2.0 — Carpathian Deforestation & Erosion Intelligence" />
+  <meta property="og:description" content="Zero-backend geospatial monitor decoding 2001–2025 30m Hansen satellite canopy loss tiles and alpine terrain erosion risk." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://adcezar.github.io/Forest-Explorer/" />
+  <meta property="og:image" content="https://adcezar.github.io/Forest-Explorer/assets/forest_explorer_dashboard.png" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2334D399' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 5 13h4l-3 6h12l-3-6h4L12 3Z'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -27,11 +34,11 @@
 
       <div class="topbar-actions">
         <span id="live-status-pill" class="status-badge mono">
-          <span class="status-dot"></span>
+          <span class="status-dot" aria-hidden="true"></span>
           <span id="live-status-text">Initializing telemetry...</span>
         </span>
         <button type="button" id="btn-share" class="action-btn print-hide" title="Copy shareable dossier link">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="18" cy="5" r="3" />
             <circle cx="6" cy="12" r="3" />
             <circle cx="18" cy="19" r="3" />
@@ -41,15 +48,15 @@
           <span>Share</span>
         </button>
         <button type="button" id="btn-print" class="action-btn print-hide" title="Print investigation report">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
             <path d="M6 9V3h12v6" />
             <rect x="6" y="14" width="12" height="8" rx="1" />
           </svg>
           <span>Print</span>
         </button>
-        <button type="button" id="btn-theme" class="icon-btn print-hide" title="Toggle Dark / Light theme" aria-label="Toggle theme">
-          <svg id="icon-theme" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" id="btn-theme" class="icon-btn print-hide" title="Toggle Dark / Light theme" aria-label="Switch to light theme">
+          <svg id="icon-theme" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
           </svg>
         </button>
@@ -63,6 +70,7 @@
       </div>
     </header>
 
+    <main id="main-content">
     <!-- Control Bar -->
     <section class="control-bar panel print-hide" aria-label="Sector and temporal filters">
       <div class="ctrl-group ctrl-sector">
@@ -72,40 +80,46 @@
           <button type="button" id="btn-analyze-view" class="ghost-btn" title="Analyze current Leaflet map viewport">
             Analyze Map View
           </button>
+          <button type="button" id="btn-toggle-filters" class="ghost-btn mobile-only-btn" aria-expanded="false" aria-controls="advanced-filters">
+            Filters
+          </button>
         </div>
       </div>
 
-      <div class="ctrl-group">
-        <span class="micro-label">Loss Window (Hansen v1.13)</span>
-        <div class="ctrl-inline">
-          <select id="select-from-year" class="fe-select mini mono" aria-label="From year"></select>
-          <span class="range-sep">to</span>
-          <select id="select-to-year" class="fe-select mini mono" aria-label="To year"></select>
-          <div class="pill-group" role="group" aria-label="Quick year presets">
-            <button type="button" class="pill-btn active" data-range="2001-2025">All (01–25)</button>
-            <button type="button" class="pill-btn" data-range="2020-2025">2020–25</button>
-            <button type="button" class="pill-btn" data-range="2023-2025">2023–25</button>
+      <div id="advanced-filters" class="advanced-filters">
+        <div class="ctrl-group">
+          <span class="micro-label">Loss Window (Hansen v1.13)</span>
+          <div class="ctrl-inline">
+            <select id="select-from-year" class="fe-select mini mono" aria-label="From year"></select>
+            <span class="range-sep">to</span>
+            <select id="select-to-year" class="fe-select mini mono" aria-label="To year"></select>
+            <div class="pill-group" role="group" aria-label="Quick year presets">
+              <button type="button" class="pill-btn active" data-range="2001-2025" aria-pressed="true">All (01–25)</button>
+              <button type="button" class="pill-btn" data-range="2020-2025" aria-pressed="false">2020–25</button>
+              <button type="button" class="pill-btn" data-range="2023-2025" aria-pressed="false">2023–25</button>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="ctrl-group">
-        <span class="micro-label">Map Layers</span>
-        <div class="ctrl-inline">
-          <div id="basemap-seg" class="segmented" role="radiogroup" aria-label="Basemap switcher">
-            <button type="button" class="seg-btn active" data-basemap="dark">Dark</button>
-            <button type="button" class="seg-btn" data-basemap="satellite">Satellite</button>
-            <button type="button" class="seg-btn" data-basemap="topo">Topo</button>
+        <div class="ctrl-group">
+          <span class="micro-label">Map Layers</span>
+          <div class="ctrl-inline">
+            <div id="basemap-seg" class="segmented" role="radiogroup" aria-label="Basemap switcher">
+              <button type="button" class="seg-btn active" data-basemap="dark" role="radio" aria-checked="true">Dark</button>
+              <button type="button" class="seg-btn" data-basemap="light" role="radio" aria-checked="false">Light</button>
+              <button type="button" class="seg-btn" data-basemap="satellite" role="radio" aria-checked="false">Satellite</button>
+              <button type="button" class="seg-btn" data-basemap="topo" role="radio" aria-checked="false">Topo</button>
+            </div>
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggle-loss-layer" checked />
+              <span>30m Loss Layer</span>
+            </label>
+            <label class="opacity-chip" for="range-loss-opacity" title="Adjust 30m Hansen canopy loss overlay opacity">
+              <span>Opacity</span>
+              <input type="range" id="range-loss-opacity" min="0" max="100" step="5" value="85" />
+              <span id="val-loss-opacity" class="mono">85%</span>
+            </label>
           </div>
-          <label class="toggle-chip">
-            <input type="checkbox" id="toggle-loss-layer" checked />
-            <span>30m Loss Layer</span>
-          </label>
-          <label class="opacity-chip" for="range-loss-opacity" title="Adjust 30m Hansen canopy loss overlay opacity">
-            <span>Opacity</span>
-            <input type="range" id="range-loss-opacity" min="0" max="100" step="5" value="85" />
-            <span id="val-loss-opacity" class="mono">85%</span>
-          </label>
         </div>
       </div>
     </section>
@@ -212,7 +226,7 @@
     <section class="panel table-panel" aria-label="Detected deforestation hotspots">
       <div class="panel-head table-head">
         <div>
-          <h2>Detected Deforestation Hotspots (<span id="hotspot-count" class="mono">0</span>)</h2>
+          <h2 id="hotspots-heading">Detected Deforestation Hotspots (<span id="hotspot-count" class="mono">0</span>)</h2>
           <p class="panel-desc">Ranked by composite Terrain Erosion Risk Score (Altitude + Slope + Area + Recency). Click any header to sort, or click Inspect to zoom on Satellite.</p>
         </div>
         <div class="export-btns print-hide">
@@ -221,25 +235,29 @@
         </div>
       </div>
 
-      <div class="table-wrap">
+      <div id="table-sort-status" class="visually-hidden" role="status" aria-live="polite"></div>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="hotspots-heading">
         <table class="hotspot-table">
+          <caption class="visually-hidden">Detected deforestation hotspots ranked by terrain erosion risk</caption>
           <thead>
             <tr>
-              <th data-sort="rank">#</th>
-              <th data-sort="riskScore" class="sorted">Risk Score</th>
-              <th data-sort="lossHa">Loss Area</th>
-              <th data-sort="recentHa">Recent 5y</th>
-              <th data-sort="elevation">Elevation</th>
-              <th data-sort="slopeDeg">Slope</th>
-              <th data-sort="peakYear">Peak Year</th>
-              <th>Coordinates</th>
-              <th class="print-hide">Actions</th>
+              <th scope="col" data-sort="rank"><button type="button" class="th-sort-btn" aria-description="Sortable">#</button></th>
+              <th scope="col" data-sort="riskScore" class="sorted" aria-sort="descending"><button type="button" class="th-sort-btn" aria-description="Sortable">Risk Score</button></th>
+              <th scope="col" data-sort="lossHa"><button type="button" class="th-sort-btn" aria-description="Sortable">Loss Area</button></th>
+              <th scope="col" data-sort="recentHa"><button type="button" class="th-sort-btn" aria-description="Sortable">Recent 5y</button></th>
+              <th scope="col" data-sort="elevation"><button type="button" class="th-sort-btn" aria-description="Sortable">Elevation</button></th>
+              <th scope="col" data-sort="slopeDeg"><button type="button" class="th-sort-btn" aria-description="Sortable">Slope</button></th>
+              <th scope="col" data-sort="peakYear"><button type="button" class="th-sort-btn" aria-description="Sortable">Peak Year</button></th>
+              <th scope="col">Coordinates</th>
+              <th scope="col" class="print-hide">Actions</th>
             </tr>
           </thead>
           <tbody id="hotspots-tbody"></tbody>
         </table>
       </div>
     </section>
+    </main>
 
     <footer class="footer">
       <span>Forest-Explorer v2.0 · Data: Hansen/UMD GFW v1.13, Open-Meteo DEM &amp; Weather, World Bank, NASA EONET, Esri Imagery</span>
@@ -249,7 +267,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script type="module" src="src/app.js"></script>
 </body>
 </html>

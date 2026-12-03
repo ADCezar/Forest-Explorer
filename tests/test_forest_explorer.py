@@ -80,12 +80,20 @@ class ForestExplorerTests(unittest.TestCase):
         map_js = (DOCS_DIR / "src" / "ui" / "mapView.js").read_text(encoding="utf-8")
         html = (DOCS_DIR / "index.html").read_text(encoding="utf-8")
         self.assertIn("samplePixelAtLatLon", gfw_js)
+        self.assertIn("normalizeLon", gfw_js)
+        self.assertIn("normalizeBbox", gfw_js)
+        self.assertIn("MAX_CACHED_TILES", gfw_js)
         self.assertIn("dataspace.copernicus.eu/browser/", map_js)
         self.assertIn("fe-loss-tile", map_js)
         self.assertIn("range-loss-opacity", html)
+        self.assertIn('integrity="sha256-', html)
+        self.assertIn("<main", html)
+        self.assertIn('<meta name="description"', html)
+        self.assertIn('<link rel="icon"', html)
 
         wf = (REPO_ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
         self.assertIn("path: ./docs", wf)
+        self.assertIn("unittest", wf)
         self.assertNotIn("npm run build", wf)
 
     def test_no_dead_api_legacy_strings_secrets_or_sparkles(self):

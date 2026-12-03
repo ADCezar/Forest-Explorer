@@ -8,8 +8,8 @@ html[data-theme="dark"] {
   --divider: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
   --text: #EDEDEF;
-  --text-secondary: #A1A1AA;
-  --text-muted: #71717A;
+  --text-secondary: #C4C4CC;
+  --text-muted: #A1A1AA;
   --cta-bg: #F4F4F5;
   --cta-text: #111113;
   --sage: #34D399;
@@ -33,12 +33,12 @@ html[data-theme="light"] {
   --divider: rgba(24, 24, 27, 0.09);
   --border-strong: rgba(24, 24, 27, 0.20);
   --text: #18181B;
-  --text-secondary: #52525B;
-  --text-muted: #71717A;
+  --text-secondary: #3F3F46;
+  --text-muted: #52525B;
   --cta-bg: #18181B;
   --cta-text: #FAFAFA;
-  --sage: #059669;
-  --sage-soft: rgba(5, 150, 105, 0.12);
+  --sage: #047857;
+  --sage-soft: rgba(4, 120, 87, 0.12);
   --amber: #D97706;
   --amber-soft: rgba(217, 119, 6, 0.12);
   --coral: #DC2626;
@@ -81,10 +81,33 @@ body {
   display: none !important;
 }
 
+.visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+:where(button, a, select, input, summary, [tabindex="0"], .leaflet-container):focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+
 .app-shell {
   max-width: 1240px;
   margin: 0 auto;
   padding: 18px 20px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.app-shell > main {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -270,6 +293,19 @@ body {
   flex-wrap: wrap;
 }
 
+.advanced-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.mobile-only-btn {
+  display: none;
+}
+
 .fe-select {
   height: 31px;
   padding: 0 10px;
@@ -280,7 +316,6 @@ body {
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
-  outline: none;
   cursor: pointer;
 }
 
@@ -289,8 +324,8 @@ body {
   padding: 0 7px;
 }
 
-.fe-select:focus {
-  border-color: var(--border-strong);
+.fe-select:focus-visible {
+  border-color: var(--sage);
 }
 
 .range-sep {
@@ -521,6 +556,10 @@ body {
   z-index: 1;
 }
 
+.leaflet-container {
+  background: var(--surface-alt) !important;
+}
+
 .fe-loss-tile {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
@@ -603,11 +642,12 @@ body {
 
 .ethical-note a {
   color: var(--sage);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .ethical-note a:hover {
-  text-decoration: underline;
+  opacity: 0.85;
 }
 
 /* Charts */
@@ -622,21 +662,73 @@ body {
   width: 100%;
 }
 
+.fe-chart-frame {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 180px auto;
+  column-gap: 8px;
+  row-gap: 6px;
+}
+
+.fe-y-axis {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  padding: 2px 0;
+  user-select: none;
+}
+
+.fe-chart-plot {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
 .fe-chart-svg {
   width: 100%;
-  height: auto;
+  height: 100%;
   display: block;
+  overflow: visible;
+}
+
+.fe-x-axis {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  height: 16px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.fe-x-axis span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.fe-bar-hit {
+  cursor: crosshair;
+}
+
+.fe-bar-hit:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: -2px;
 }
 
 .fe-grid-line {
   stroke: var(--divider);
   stroke-width: 1;
-}
-
-.fe-axis-txt {
-  fill: var(--text-muted);
-  font-family: var(--mono);
-  font-size: 10px;
 }
 
 .fe-bar.active { fill: var(--amber); }
@@ -646,7 +738,7 @@ body {
 
 .fe-chart-tooltip {
   position: absolute;
-  top: 4px;
+  top: 2px;
   transform: translateX(-50%);
   background: var(--cta-bg);
   color: var(--cta-text);
@@ -657,6 +749,13 @@ body {
   border-radius: 6px;
   pointer-events: none;
   white-space: nowrap;
+  z-index: 4;
+}
+
+.empty-note {
+  margin: 12px 0 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
 }
 
 .fe-donut-layout {
@@ -731,11 +830,13 @@ body {
 
 .table-wrap {
   overflow-x: auto;
+  border-radius: 8px;
 }
 
 .hotspot-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 12.5px;
   text-align: left;
 }
@@ -752,23 +853,64 @@ body {
   user-select: none;
 }
 
-.hotspot-table th[data-sort] {
+.hotspot-table thead th:has(> .th-sort-btn) {
+  padding: 0;
+}
+
+.th-sort-btn {
+  width: 100%;
+  min-height: 32px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   cursor: pointer;
 }
 
-.hotspot-table th[data-sort]:hover,
-.hotspot-table th.sorted {
+.th-sort-btn:hover,
+.hotspot-table th.sorted .th-sort-btn {
   color: var(--text);
 }
 
-.hotspot-table td {
+.hotspot-table th[aria-sort="descending"] .th-sort-btn::after {
+  content: "▼";
+  font-size: 9px;
+}
+
+.hotspot-table th[aria-sort="ascending"] .th-sort-btn::after {
+  content: "▲";
+  font-size: 9px;
+}
+
+.hotspot-table td,
+.hotspot-table tbody th {
   padding: 8.5px 10px;
   border-bottom: 1px solid var(--divider);
   color: var(--text-secondary);
   white-space: nowrap;
+  font-weight: 400;
 }
 
-.hotspot-table tbody tr:hover td {
+.hotspot-table tbody tr:hover td,
+.hotspot-table tbody tr:hover th {
+  background: var(--surface-alt);
+}
+
+.hotspot-table .sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.hotspot-table tbody tr:hover .sticky-col {
   background: var(--surface-alt);
 }
 
@@ -787,7 +929,16 @@ body {
 .risk-pill.blue { background: var(--blue-soft); color: var(--blue); }
 .risk-pill.sage { background: var(--sage-soft); color: var(--sage); }
 
+html[data-theme="light"] .risk-pill.coral { color: #B91C1C; }
+html[data-theme="light"] .risk-pill.amber { color: #92400E; }
+html[data-theme="light"] .risk-pill.blue { color: #1D4ED8; }
+html[data-theme="light"] .risk-pill.sage { color: #047857; }
+
 .tbl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
   border: 1px solid var(--divider);
   border-radius: 6px;
   background: var(--surface-alt);
@@ -933,6 +1084,23 @@ body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
+@media (pointer: coarse) {
+  .action-btn,
+  .icon-btn,
+  .repo-link,
+  .ghost-btn,
+  .fe-select,
+  .pill-btn,
+  .toggle-chip,
+  .opacity-chip,
+  .tbl-btn {
+    min-height: 36px;
+  }
+  .seg-btn {
+    min-height: 30px;
+  }
+}
+
 @media (max-width: 1024px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -946,16 +1114,48 @@ body {
 @media (max-width: 640px) {
   .app-shell {
     padding: 12px 12px 26px;
+    gap: 12px;
+  }
+  .app-shell > main {
+    gap: 12px;
   }
   .topbar {
     flex-direction: column;
     align-items: flex-start;
+    padding-bottom: 12px;
+  }
+  .mobile-only-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+  .advanced-filters {
+    display: none;
+    width: 100%;
+    justify-content: flex-start;
+    padding-top: 8px;
+    border-top: 1px solid var(--divider);
+  }
+  .advanced-filters.is-open {
+    display: flex;
   }
   .kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-card {
+    padding: 10px 11px;
+  }
+  .kpi-card strong {
+    font-size: 16px;
+  }
+  .kpi-sub {
+    font-size: 11px;
   }
   .map-box {
-    height: 360px;
+    height: 340px;
+  }
+  .table-wrap {
+    background: linear-gradient(to left, rgba(0, 0, 0, 0.16), transparent 18px) right center / 18px 100% no-repeat;
   }
   .footer {
     flex-direction: column;

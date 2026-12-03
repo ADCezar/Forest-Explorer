@@ -24,42 +24,55 @@ export function renderAnnualLossChart(container, annualLossHa, fromYear, toYear,
   }
 
   const maxHa = Math.max(10, ...years.map((d) => d.ha));
-  const W = 620;
-  const H = 220;
-  const padL = 48;
-  const padR = 14;
-  const padT = 18;
-  const padB = 30;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const W = 500;
+  const H = 172;
+  const padT = 8;
+  const plotH = H - padT;
+
+  const yAxis = document.createElement("div");
+  yAxis.className = "fe-y-axis mono";
+  yAxis.setAttribute("aria-hidden", "true");
+  const ticks = 4;
+  for (let i = ticks; i >= 0; i--) {
+    const val = (maxHa * i) / ticks;
+    const lbl = val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${Math.round(val)}`;
+    const span = document.createElement("span");
+    span.textContent = lbl;
+    yAxis.appendChild(span);
+  }
 
   const svg = svgEl("svg", {
     viewBox: `0 0 ${W} ${H}`,
+    preserveAspectRatio: "none",
     class: "fe-chart-svg",
     role: "img",
     "aria-label": "Annual tree cover loss from 2001 to 2025"
   });
 
-  // Horizontal gridlines & Y labels
-  const ticks = 4;
   for (let i = 0; i <= ticks; i++) {
     const frac = i / ticks;
-    const val = maxHa * frac;
     const yPos = padT + plotH - frac * plotH;
-    svg.appendChild(svgEl("line", { x1: padL, x2: W - padR, y1: yPos, y2: yPos, class: "fe-grid-line" }));
-    const lbl = val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${Math.round(val)}`;
-    svg.appendChild(svgEl("text", { x: padL - 7, y: yPos + 3.5, "text-anchor": "end", class: "fe-axis-txt" }, lbl));
+    svg.appendChild(svgEl("line", { x1: 0, x2: W, y1: yPos, y2: yPos, class: "fe-grid-line" }));
   }
 
-  const slotW = plotW / years.length;
-  const barW = Math.max(8, slotW * 0.68);
+  const slotW = W / years.length;
+  const barW = slotW * 0.68;
   const tooltip = document.createElement("div");
   tooltip.className = "fe-chart-tooltip hidden";
+
+  const showTip = (d, idx) => {
+    tooltip.textContent = `${d.year}: ${d.ha.toFixed(1)} ha lost`;
+    tooltip.classList.remove("hidden");
+    const rawPct = ((idx + 0.5) / years.length) * 100;
+    const clampedPct = Math.max(12, Math.min(88, rawPct));
+    tooltip.style.left = `${clampedPct}%`;
+  };
+  const hideTip = () => tooltip.classList.add("hidden");
 
   years.forEach((d, idx) => {
     const inWindow = d.year >= fromYear && d.year <= toYear;
     const barH = Math.max(d.ha > 0 ? 2 : 0, (d.ha / maxHa) * plotH);
-    const x = padL + idx * slotW + (slotW - barW) / 2;
+    const x = idx * slotW + (slotW - barW) / 2;
     const y = padT + plotH - barH;
 
     let cls = "fe-bar";
@@ -78,53 +91,72 @@ export function renderAnnualLossChart(container, annualLossHa, fromYear, toYear,
       y: y.toFixed(1),
       width: barW.toFixed(1),
       height: barH.toFixed(1),
-      rx: 2.5,
+      rx: 2,
       class: cls
     });
 
     const hit = svgEl("rect", {
-      x: (padL + idx * slotW).toFixed(1),
+      x: (idx * slotW).toFixed(1),
       y: padT,
       width: slotW.toFixed(1),
       height: plotH,
       fill: "transparent",
-      style: "cursor: crosshair;"
+      tabindex: "0",
+      role: "button",
+      "aria-label": `${d.year}: ${d.ha.toFixed(1)} ha lost`,
+      class: "fe-bar-hit"
     });
 
-    hit.addEventListener("mouseenter", () => {
-      tooltip.textContent = `${d.year}: ${d.ha.toFixed(1)} ha lost`;
-      tooltip.classList.remove("hidden");
-      tooltip.style.left = `${((padL + (idx + 0.5) * slotW) / W) * 100}%`;
+    hit.addEventListener("mouseenter", () => showTip(d, idx));
+    hit.addEventListener("focus", () => showTip(d, idx));
+    hit.addEventListener("click", () => showTip(d, idx));
+    hit.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        showTip(d, idx);
+      }
     });
-    hit.addEventListener("mouseleave", () => tooltip.classList.add("hidden"));
+    hit.addEventListener("mouseleave", hideTip);
+    hit.addEventListener("blur", hideTip);
 
     svg.appendChild(rect);
     svg.appendChild(hit);
-
-    if (d.year === 2001 || d.year % 5 === 0 || d.year === 2025) {
-      svg.appendChild(
-        svgEl(
-          "text",
-          {
-            x: (padL + (idx + 0.5) * slotW).toFixed(1),
-            y: H - 8,
-            "text-anchor": "middle",
-            class: "fe-axis-txt"
-          },
-          String(d.year)
-        )
-      );
-    }
   });
+
+  const xAxis = document.createElement("div");
+  xAxis.className = "fe-x-axis mono";
+  xAxis.setAttribute("aria-hidden", "true");
+  for (const yr of [2001, 2005, 2010, 2015, 2020, 2025]) {
+    const idx = yr - 2001;
+    const span = document.createElement("span");
+    span.textContent = String(yr);
+    span.style.left = `${((idx + 0.5) / years.length) * 100}%`;
+    xAxis.appendChild(span);
+  }
+
+  const plotArea = document.createElement("div");
+  plotArea.className = "fe-chart-plot";
+  plotArea.append(svg, tooltip);
+
+  const frame = document.createElement("div");
+  frame.className = "fe-chart-frame";
+  frame.append(yAxis, plotArea, xAxis);
 
   const wrap = document.createElement("div");
   wrap.className = "fe-chart-wrap";
-  wrap.append(svg, tooltip);
+  wrap.appendChild(frame);
   container.appendChild(wrap);
 }
 
 export function renderElevationDonut(container, summary) {
   container.innerHTML = "";
+  if (summary.terrainAvailable === false) {
+    const empty = document.createElement("p");
+    empty.className = "empty-note";
+    empty.textContent = "Elevation breakdown unavailable (Open-Meteo DEM offline).";
+    container.appendChild(empty);
+    return;
+  }
   const total = (summary.alpineCount || 0) + (summary.montaneCount || 0) + (summary.foothillCount || 0);
   if (total === 0) {
     const empty = document.createElement("p");
